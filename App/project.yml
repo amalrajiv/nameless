@@ -1,0 +1,67 @@
+# XcodeGen spec. Generate with: xcodegen generate --spec App/project.yml
+# The generated Nameless.xcodeproj is not committed (docs/DECISIONS.md D-003).
+name: Nameless
+options:
+  bundleIdPrefix: app.nameless
+  deploymentTarget:
+    macOS: "27.0"
+  createIntermediateGroups: true
+packages:
+  NamelessKit:
+    path: ..
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MACOSX_DEPLOYMENT_TARGET: "27.0"
+    ENABLE_HARDENED_RUNTIME: YES
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    DEAD_CODE_STRIPPING: YES
+    # Ad-hoc signing for local builds. Real signing needs DEVELOPMENT_TEAM (docs/PREREQUISITES.md B1).
+    CODE_SIGN_STYLE: Manual
+    CODE_SIGN_IDENTITY: "-"
+    DEVELOPMENT_TEAM: ""
+    # Xcode omits the hardened-runtime flag for ad-hoc ("-") signing; force it so APP-01 holds locally too.
+    OTHER_CODE_SIGN_FLAGS: "--options=runtime"
+    # No separate debug/previews dylib: hardened-runtime library validation rejects an ad-hoc one,
+    # and it is extra loadable code we do not need.
+    ENABLE_DEBUG_DYLIB: NO
+    ENABLE_PREVIEWS: NO
+targets:
+  Nameless:
+    type: application
+    platform: macOS
+    sources:
+      - path: Nameless
+    dependencies:
+      - package: NamelessKit
+        product: BrowserCore
+      - package: NamelessKit
+        product: NetworkGuardian
+      - package: NamelessKit
+        product: SessionIsolation
+      - package: NamelessKit
+        product: Diagnostics
+    info:
+      path: Nameless/Info.plist
+      properties:
+        CFBundleDisplayName: Nameless
+        CFBundleShortVersionString: "0.0.1"
+        CFBundleVersion: "1"
+        LSApplicationCategoryType: public.app-category.productivity
+        LSMinimumSystemVersion: "27.0"
+        NSHumanReadableCopyright: ""
+        # No CFBundleURLTypes yet (D-009): Nameless registers no URL scheme and is not a default-browser candidate.
+        # Never add NSCrossWebsiteTrackingUsageDescription (ISO-04).
+        NSQuitAlwaysKeepsWindows: false
+    entitlements:
+      path: Nameless/Nameless.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+        com.apple.security.network.client: true
+        com.apple.security.files.user-selected.read-write: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.nameless.Nameless
+        PRODUCT_NAME: Nameless
+        GENERATE_INFOPLIST_FILE: NO
+        COMBINE_HIDPI_IMAGES: YES

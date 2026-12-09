@@ -1,0 +1,57 @@
+# Security requirement register and traceability
+
+Requirement IDs and wording are defined in the spec, §7 (authoritative; §16 maps the companion report's colliding IDs). This file tracks **status only**.
+
+**No requirement is "Done."** Spec §17.7 requires an implementation, an automated test, a negative test, an edge-case test, platform coverage, recorded limitations and matching UI copy, plus acceptance tests on physical hardware for network claims. Nothing has met that bar yet.
+
+Status values:
+
+- **Not started**
+- **Blocked**: cannot start; see docs/PREREQUISITES.md.
+- **Logic built**: the decision logic exists with unit tests, but it is not yet exercised end-to-end against live WebKit or a tunnel.
+- **Partial**: some acceptance behaviour is verified; the rest is listed.
+
+## P0 (before any real browsing)
+
+| ID | Requirement | Status | Source | Tests | Missing before "Done" |
+|---|---|---|---|---|---|
+| NET-01 | Fail-closed tunnel (`includeAllNetworks`) | **Blocked** (B1, B2) | — | — | System Extension; 50-iteration physical captures |
+| NET-02 | Tunnel verification gate | Logic built | `Sources/NetworkGuardian/*` | `GatePolicyTests`, `NetworkGuardianTests`, `GateLatchTests` | Real evidence sources (provider handshake message, pinned exit check, IPv6 check, `requiredInterface` negative probe); 500 ms suspension measured; relay-blocked test |
+| NET-03 | DNS and IPv6 confinement | Blocked (B1) | — | — | Provider `NEDNSSettings`/`NEIPv6Settings`; captures |
+| NET-04 | Exclusion flags | Logic built (read-back check only) | `Sources/TunnelController/TunnelConfigurationPolicy.swift` | `TunnelConfigurationPolicyTests` | Writing the config through `NETunnelProviderManager`; hostile-DHCP lab |
+| NET-05 | Sleep/wake/path change | Logic built (gate side) | `NetworkGuardian.invalidate`, `App/Nameless/BrowserModel.swift` (sleep, wake, `NWPathMonitor`) | `invalidateClosesGateImmediatelyAndKillsPasses`, `refreshRacingAnInvalidationIsDiscarded` | Provider rebind/`reasserting`; 50-cycle captures |
+| NET-06 | Provider crash/upgrade/boot | Blocked (B1) | — | — | Q4 |
+| NET-07 | Key custody | Blocked (B1) | — | — | Provider Keychain context; disk scan |
+| NET-10 | VPN controls and relay/config selection | Not started | — | — | Config import parser, provider messaging, UI |
+| TLS-01 | HTTPS-only top-level | Logic built | `WebViewFactory` (`preferredHTTPSNavigationPolicy = .errorOnFailure`, re-asserted per navigation in `BrowserTabController`) | `WebViewFactoryTests.hardenedConfiguration` | Native interstitial; in-memory exceptions; badssl/sslstrip tests |
+| TLS-02 | Subresource/WebSocket upgrade | Not started | — | — | `make-https` rule list (needs Content Shield pipeline) |
+| TLS-03 | Certificate hard-fail, no legacy TLS | Logic built | `Sources/BrowserCore/TrustDecision.swift`, `BrowserTabController` | `TrustDecisionTests` | Download delegate path; badssl suite live |
+| ISO-01 | One non-persistent store per capsule | Logic built | `Sources/SessionIsolation/*` | `CapsuleTests`, `WebViewFactoryTests` | Storage-partitioning test pages; HSTS/TLS-resumption scope (Q19) |
+| ISO-02 | No persistence on disk | Partial | `App/Nameless/AppDelegate.swift` (no saved state), `NamelessApp.swift` | Manual: container contained `tmp/…savedState` on first run; after the fix, none during run or after quit | Q7 full residue audit with WebKit loaded (quit, force-quit, crash) |
+| ISO-03 | Lockdown by default | Logic built | `WebViewFactory`, `BrowserTabController` | `WebViewFactoryTests.hardenedConfiguration` (read-back only) | Q8 probe page proves features are actually removed |
+| ISO-04 | Third-party cookie block | Not started | — | — | `block-cookies` rule; Q1 |
+| CS-03 | Loopback/private-network block | Partial (URL-host layer) | `Sources/BrowserCore/HostClassifier.swift`, `NavigationPolicy`, `URLIntake` | `HostClassifierTests`, `NavigationPolicyTests` | Subresource content rules; provider DNS-answer filter; packet drop; rebinding test |
+| CS-05 | WebRTC off by default | Logic built (via ISO-03) | `WebViewFactory` | — | Q3/Q8 probe; STUN canary |
+| PD-01 | Default-deny permissions | Logic built | `Sources/PermissionPolicy/*`, `BrowserTabController` | `PermissionPolicyTests` | Native prompt UI with 500 ms activation delay; permission.site run. Currently every prompt resolves to deny (D-007) |
+| PD-02 | Download confirmation | Logic built (refuse-all) | `Sources/DownloadProtection/DownloadLifecycle.swift`, `BrowserTabController` | `DownloadLifecycleTests` | Confirmation UI + save panel; currently all downloads refused (D-008) |
+| PD-03 | Quarantine, no where-from | Not started | — | — | Q23 |
+| PD-04 | Dangerous types and filenames | Logic built | `FilenameSanitizer.swift`, `FileTypePolicy.swift` | `FilenameSanitizerTests`, `FileTypePolicyTests` | Wiring into the download flow; full spoofed-name corpus |
+| PD-05 | External schemes and popups | Logic built | `NavigationPolicy`, `BrowserTabController` (`createWebViewWith` refuses windows) | `NavigationPolicyTests` | External-scheme confirmation UI (nothing is launched today) |
+| APP-01 | Sandbox, hardened runtime, entitlement allow-list | Partial | `App/project.yml`, `config/entitlements-allowlist.txt`, `scripts/check-entitlements.sh` | Script passes on the Debug build (4 entitlements, hardened runtime on) | Developer ID signing, notarisation, CI job, `--release` check (Debug has `get-task-allow`) |
+| APP-02 | Authenticated IPC; hostile WebContent | Partial | No script-message handlers registered; delegates only allow/deny | — | Provider messaging with code-signing requirement; message fuzzing |
+| APP-03 | No ancillary traffic | Partial | No suggestions/favicons/previews; Safe Browsing off; probes only when tunnel connected | `noProbeTrafficUnlessTunnelReportsConnected`; manual: `lsof` showed no sockets while running | Idle capture with process attribution |
+| APP-04 | External URL handling | Logic built | `Sources/BrowserCore/URLIntake.swift` | `URLIntakeTests` | URL types not registered yet (D-009); login-item launch test |
+| APP-05–08 | Updates, patch gate, dependencies, logging | APP-08 partial | `Sources/Diagnostics/SecurityLog.swift`, `scripts/lint-logging.sh` | Lint passes; live `log stream` shows event codes only | Sparkle, patch gate, SBOM, Q26 |
+
+## P1
+
+| ID | Status | Notes |
+|---|---|---|
+| NET-08 | Logic built (by construction) | No code path loads content without the gate; help text not written |
+| ISO-05 | Partial | New Session (⇧⌘N) destroys every capsule; idle wipe, lock and panic shortcut not built |
+| CS-01, CS-02 | Not started | Phase 4 |
+| CS-04 | Partial | Lockdown removes WebTransport (Q8 to confirm); prefetch and WebAuthn not handled |
+| CS-06 | Not started | |
+| UI-01 | Partial | Userinfo URLs refused; address bar does not yet show the committed origin, punycode or the security indicator |
+| APP-05, APP-06, APP-07 | Not started | No dependencies yet, so APP-07 has nothing to pin |
+| APP-08 | Partial | See P0 table |

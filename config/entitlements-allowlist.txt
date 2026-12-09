@@ -1,0 +1,13 @@
+# APP-01: the only entitlements the Nameless app may hold. One key per line.
+# CI fails if the signed app holds anything not listed here.
+com.apple.security.app-sandbox
+com.apple.security.network.client
+com.apple.security.files.user-selected.read-write
+# Added with the System Extension (blocked on docs/PREREQUISITES.md B1/B2):
+com.apple.developer.networking.networkextension
+com.apple.developer.system-extension.install
+com.apple.security.application-groups
+keychain-access-groups
+# Set automatically by Xcode signing:
+com.apple.application-identifier
+com.apple.developer.team-identifier
