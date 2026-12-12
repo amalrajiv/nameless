@@ -20,6 +20,9 @@ let package = Package(
         .library(name: "PermissionPolicy", targets: ["PermissionPolicy"]),
         .library(name: "DownloadProtection", targets: ["DownloadProtection"]),
         .library(name: "BrowserCore", targets: ["BrowserCore"]),
+        // TEST DOUBLES. Only test targets and the DEBUG offline harness may link this;
+        // scripts/check-no-test-doubles.sh fails if the Nameless app does.
+        .library(name: "GuardianTestSupport", targets: ["GuardianTestSupport"]),
     ],
     targets: [
         .target(name: "Diagnostics", swiftSettings: strictSettings),
@@ -34,7 +37,7 @@ let package = Package(
             swiftSettings: strictSettings
         ),
 
-        // Fakes for tests only. Not a product, so the app cannot link it (spec §17.2 rule 3).
+        // Fakes for tests and the offline harness only (spec §17.2 rule 3).
         .target(name: "GuardianTestSupport", dependencies: ["NetworkGuardian"], path: "Tests/GuardianTestSupport"),
 
         .testTarget(name: "NetworkGuardianTests", dependencies: ["NetworkGuardian", "GuardianTestSupport"]),

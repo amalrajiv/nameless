@@ -1,3 +1,4 @@
+import BrowserCore
 import NetworkGuardian
 
 /// User-facing wording for Guardian states. Uses only the spec's allowed vocabulary
@@ -53,6 +54,62 @@ enum GuardianText {
         case .negativeProbeUnknown: return "The direct-network leak probe did not complete."
         case .negativeProbeReachedNetwork: return "A direct-network probe reached the internet outside the tunnel."
         case .invalidated: return "Sleep, wake or a network change requires the tunnel to be checked again."
+        }
+    }
+}
+
+/// Wording for native error pages. Never offers to bypass a security failure.
+enum ErrorText {
+    struct Text {
+        let title: String
+        let detail: String
+        let symbol: String
+        let canRetry: Bool
+    }
+
+    static func describe(_ failure: NavigationFailure) -> Text {
+        switch failure {
+        case .blocked(let reason):
+            return Text(title: "Nameless blocked this page", detail: blockDetail(reason), symbol: "hand.raised.fill", canRetry: false)
+        case .insecureConnection:
+            return Text(title: "This connection isn't secure",
+                        detail: "The site's certificate or encryption failed Nameless's checks. Someone may be intercepting the connection. There is no way to continue to this site.",
+                        symbol: "lock.slash.fill", canRetry: true)
+        case .httpsUnavailable:
+            return Text(title: "This site doesn't support a secure connection",
+                        detail: "Nameless only opens pages over HTTPS. This site could not be reached securely, so nothing was loaded over an unencrypted connection.",
+                        symbol: "lock.slash", canRetry: true)
+        case .unreachable:
+            return Text(title: "Can't reach this site",
+                        detail: "The site could not be found or did not respond through the tunnel.",
+                        symbol: "wifi.exclamationmark", canRetry: true)
+        case .contentProcessTerminated:
+            return Text(title: "This page stopped unexpectedly",
+                        detail: "The page's web content process ended. Nameless does not reload it automatically, because a crash can be the result of an attack.",
+                        symbol: "exclamationmark.octagon", canRetry: true)
+        case .other:
+            return Text(title: "This page could not be loaded", detail: "Loading failed.", symbol: "exclamationmark.triangle", canRetry: true)
+        }
+    }
+
+    static func blockDetail(_ reason: NavigationBlockReason) -> String {
+        switch reason {
+        case .gateClosed, .capsuleNotActive:
+            return "The VPN tunnel is not verified, so nothing can load."
+        case .disallowedScheme:
+            return "This kind of address (for example data:, javascript: or file:) cannot be opened as a page."
+        case .localNetworkHost:
+            return "Web pages cannot reach your Mac, your router or other devices on your local network."
+        case .onionOutsideTorMode:
+            return "Onion addresses only work in Tor mode, which Nameless does not have yet. Use Tor Browser instead."
+        case .missingHost:
+            return "The address has no host name."
+        case .userInfoInURL:
+            return "The address contains a user name or password, a common way to disguise where a link really goes."
+        case .externalSchemeWithoutGesture:
+            return "The page tried to open another app without you clicking anything."
+        case .webDisabled:
+            return "This test build cannot open web addresses."
         }
     }
 }

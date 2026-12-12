@@ -24,6 +24,7 @@ public enum NavigationBlockReason: Int, Sendable, Hashable {
     case missingHost = 6
     case userInfoInURL = 7             // UI-01: userinfo is a phishing aid; refuse rather than strip silently
     case externalSchemeWithoutGesture = 8
+    case webDisabled = 9                // offline harness only: this build cannot open the web
 }
 
 public enum NavigationDecision: Sendable, Hashable {
@@ -34,22 +35,51 @@ public enum NavigationDecision: Sendable, Hashable {
     case confirmExternalScheme(String)
 }
 
+/// Which schemes a tab may load. Production allows the web and no test scheme.
+/// The offline harness (DEBUG only) allows its own scheme and refuses the web entirely, so a
+/// harness bug cannot reach the network even before the OS sandbox (no `network.client`) stops it.
+public struct NavigationScope: Sendable, Hashable {
+    /// A custom scheme served from app resources by a `WKURLSchemeHandler`, or `nil`.
+    public let testScheme: String?
+    public let allowsWeb: Bool
+
+    public static let production = NavigationScope(testScheme: nil, allowsWeb: true)
+
+    public static func offlineHarness(scheme: String) -> NavigationScope {
+        NavigationScope(testScheme: scheme.lowercased(), allowsWeb: false)
+    }
+
+    init(testScheme: String?, allowsWeb: Bool) {
+        self.testScheme = testScheme
+        self.allowsWeb = allowsWeb
+    }
+}
+
 public enum NavigationPolicy {
     /// Schemes that may load in a subframe without network access.
     static let localSubframeSchemes: Set<String> = ["about", "blob", "data"]
     /// Schemes that are never handed to another app.
     static let neverExternal: Set<String> = ["file", "javascript", "data", "blob", "about", "ftp", "view-source", "x-apple-data-detectors"]
 
-    public static func decide(_ request: NavigationRequest, gateOpen: Bool, capsuleActive: Bool) -> NavigationDecision {
+    public static func decide(
+        _ request: NavigationRequest,
+        gateOpen: Bool,
+        capsuleActive: Bool,
+        scope: NavigationScope = .production
+    ) -> NavigationDecision {
         // Fail closed first: nothing loads unless both the gate and the capsule allow it.
         guard gateOpen else { return .block(.gateClosed) }
         guard capsuleActive else { return .block(.capsuleNotActive) }
 
         let scheme = request.url.scheme?.lowercased() ?? ""
+        if let testScheme = scope.testScheme, scheme == testScheme { return .allow }
 
         switch scheme {
         case "http", "https", "ws", "wss":
-            return decideWeb(request)
+            // Specific refusals (local network, onion, userinfo) first, so they are reported as such.
+            let web = decideWeb(request)
+            guard web == .allow else { return web }
+            return scope.allowsWeb ? .allow : .block(.webDisabled)
         case "about":
             // about:blank and about:srcdoc are needed for frames and new windows; nothing else.
             let spec = request.url.absoluteString.lowercased()

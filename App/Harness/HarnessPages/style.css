@@ -1,0 +1,9 @@
+:root { color-scheme: light dark; font: 15px/1.5 -apple-system, system-ui, sans-serif; }
+body { max-width: 720px; margin: 32px auto; padding: 0 20px; }
+h1 { font-size: 22px; margin-bottom: 4px; }
+p.lead { color: GrayText; margin-top: 0; }
+ul { padding-left: 20px; } li { margin: 6px 0; }
+code { font: 13px ui-monospace, monospace; }
+table { border-collapse: collapse; width: 100%; } td, th { text-align: left; padding: 4px 8px; border-bottom: 1px solid #8884; }
+.pass { color: #1a7f37; font-weight: 600; } .fail { color: #cf222e; font-weight: 600; }
+button { font: inherit; padding: 4px 12px; }

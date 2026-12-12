@@ -83,4 +83,8 @@ swift test                      # all module unit tests
 scripts/build-app.sh            # generates the Xcode project with XcodeGen and builds the app (ad-hoc signed)
 scripts/check-entitlements.sh build/Build/Products/Debug/Nameless.app
 scripts/lint-logging.sh         # fails if code logs outside Diagnostics
+scripts/check-no-test-doubles.sh # fails if the Nameless app links the fake tunnel
+# DEBUG offline harness (real shell, fake tunnel, bundled test pages):
+xcodebuild -project App/Nameless.xcodeproj -scheme NamelessHarness -derivedDataPath build -allowProvisioningUpdates build
+open build/Build/Products/Debug/NamelessHarness.app
 ```

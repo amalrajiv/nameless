@@ -2,9 +2,23 @@ import AppKit
 import Foundation
 import Network
 import Observation
+import os
 import BrowserCore
 import NetworkGuardian
 import SessionIsolation
+import WebKit
+
+/// How tabs are built. Production: the web, no test scheme, no home page.
+/// The DEBUG offline harness supplies its own scheme, handler and start page.
+@MainActor
+struct TabEnvironment {
+    var scope: NavigationScope = .production
+    var schemeHandlers: [String: any WKURLSchemeHandler] = [:]
+    var prepareStore: ((WKWebsiteDataStore) -> Void)?
+    var homeURL: URL?
+
+    @MainActor static var production: TabEnvironment { TabEnvironment() }
+}
 
 /// One tab in the strip. Owns a capsule; the web view exists only once the gate has opened.
 @MainActor
@@ -21,7 +35,10 @@ final class Tab: Identifiable {
     }
 
     var title: String {
-        if let host = controller?.committedURL?.host() { return host }
+        if let controller {
+            if !controller.title.isEmpty { return controller.title }
+            if let summary = controller.originDisplay?.summary { return summary }
+        }
         if pendingURL != nil { return "Waiting for tunnel" }
         return "New Tab"
     }
@@ -40,14 +57,16 @@ final class BrowserModel {
 
     private let guardian: NetworkGuardian
     private let registry: CapsuleRegistry
+    private let environment: TabEnvironment
     private var externalQueue = PendingURLQueue()
     private var started = false
     private var tasks: [Task<Void, Never>] = []
     private var pathMonitor: NWPathMonitor?
     private var workspaceObservers: [NSObjectProtocol] = []
 
-    init(guardian: NetworkGuardian) {
+    init(guardian: NetworkGuardian, environment: TabEnvironment = .production) {
         self.guardian = guardian
+        self.environment = environment
         self.registry = CapsuleRegistry(latch: guardian.latch)
         newTab()
     }
@@ -108,7 +127,12 @@ final class BrowserModel {
                         _ = controller.resumeIfAllowed()
                     }
                 } else {
-                    tab.controller = try BrowserTabController(capsule: tab.capsule, latch: guardian.latch)
+                    tab.controller = try BrowserTabController(
+                        capsule: tab.capsule, latch: guardian.latch,
+                        scope: environment.scope, schemeHandlers: environment.schemeHandlers,
+                        prepareStore: environment.prepareStore
+                    )
+                    if tab.pendingURL == nil { tab.pendingURL = environment.homeURL }
                 }
                 if let url = tab.pendingURL {
                     tab.pendingURL = nil
@@ -166,11 +190,8 @@ final class BrowserModel {
         case .success(let url):
             guard let tab = selectedTab else { return }
             if isProtected, let controller = tab.controller {
-                if case .block = controller.load(url) {
-                    addressFeedback = "Nameless blocked this address."
-                } else {
-                    addressFeedback = nil
-                }
+                controller.load(url) // A refusal is shown as the tab's error page.
+                addressFeedback = nil
             } else {
                 tab.pendingURL = url
                 addressFeedback = "Nothing was loaded. The address will open after the VPN tunnel is verified."
@@ -205,7 +226,15 @@ final class BrowserModel {
         })
 
         let monitor = NWPathMonitor()
-        monitor.pathUpdateHandler = { _ in
+        // The first callback reports the current path; only later callbacks are changes.
+        let lastPath = OSAllocatedUnfairLock<NWPath?>(initialState: nil)
+        monitor.pathUpdateHandler = { path in
+            let changed = lastPath.withLock { previous -> Bool in
+                defer { previous = path }
+                guard let old = previous else { return false }
+                return old != path
+            }
+            guard changed else { return }
             Task {
                 await guardian.invalidate(.networkPathChanged)
                 await guardian.refresh()

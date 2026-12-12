@@ -21,8 +21,8 @@ Nothing is pinned because nothing is used. GotaTun (or WireGuardKit) arrives wit
 ## D-006 Fail closed in the absence of a tunnel
 There is no tunnel implementation yet, so the production Guardian is wired to `UnavailableTunnelStatusSource`, which always reports `unconfigured`. The app therefore never creates a `WKWebView` or `WKWebsiteDataStore`. No mock "protected" state exists outside test targets (spec §17.2 rule 3).
 
-## D-007 Prompts resolve to deny until prompt UI exists
-`PermissionPolicy` can return "prompt". Until the native prompt (with origin, 500 ms activation delay) is built, the WebKit glue treats "prompt" as deny. This is stricter than the spec, not weaker.
+## D-007 Permission prompts (updated 13 Dec 2026)
+Was: prompts resolved to deny because no prompt UI existed. Now a native sheet names the top-level origin, keeps its buttons disabled for 500 ms after showing and after any focus change, allows one prompt at a time, and treats Esc or closing as "Don't Allow". Answers last only for the capsule. Not yet shown live: it needs an https page, which needs the tunnel.
 
 ## D-008 Downloads refused until confirmation UI exists
 `DownloadProtection` logic exists, but the WebKit glue cancels every download until the confirmation sheet and save panel are built (PD-02). Stricter than the spec.
@@ -32,3 +32,15 @@ Registering as a browser may change ITP defaults (Q1) and enables external URL i
 
 ## D-010 No custom captive-portal path, no pf, no content-filter kill switch
 Spec §3.6, §8.7, NET-08. Restated so nobody adds one "temporarily".
+
+## D-011 Offline test harness (DEBUG only)
+`App/Harness` builds `NamelessHarness`: the real browser shell with a fake tunnel, serving bundled test pages through `nameless-harness:`. It exists because the product must never load content without a verified tunnel, yet the browser UI and WebKit policy need exercising. Safeguards: `NavigationScope.offlineHarness` refuses http(s)/ws(s) in every frame; a dead per-store SOCKS5 proxy (127.0.0.1:9, no failover); pages reference nothing external; an orange banner and a "Fake tunnel (test)" badge; `scripts/check-no-test-doubles.sh` fails if the Nameless app links the fake. It cannot drop `network.client` because WebKit then refuses to start (docs/experiments/Q8.md finding 1). Known gap: proxy-bypass paths (dns-prefetch, WebAuthn related origins) are not covered by the dead proxy.
+
+## D-012 HTTPS-only applies to web schemes only
+`preferredHTTPSNavigationPolicy = .errorOnFailure` is set per navigation for `http`/`https` and `.keepAsRequested` otherwise, because WebKit turns other schemes into `about:blank` under `.errorOnFailure` (Q8 finding 2). Production only lets web schemes, `about:blank`/`about:srcdoc` and in-page `blob:`/`data:` subframes load, so TLS-01 is unchanged.
+
+## D-013 Address bar shows only ASCII hosts
+Non-ASCII hosts are shown in punycode; hosts that are not printable ASCII after decoding are shown percent-encoded; userinfo is never shown. Stricter than UI-01's mixed-script rule, until a confusables check exists. A fuzz test found and fixed a percent-encoded bidi override (U+202E) that reached the display.
+
+## D-014 New windows open in the same tab
+No `window.open` or `target=_blank` window is ever created (PD-05). A user-clicked `target=_blank` link loads in the current tab through the normal policy. Script-opened windows get `null`.

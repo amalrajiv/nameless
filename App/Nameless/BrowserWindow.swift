@@ -1,49 +1,213 @@
+import AppKit
 import SwiftUI
 import WebKit
+import BrowserCore
 import NetworkGuardian
 
 struct BrowserWindow: View {
     @Bindable var model: BrowserModel
-    @State private var address = ""
+    /// Shown only by the DEBUG offline harness, which runs with a fake tunnel.
+    var harnessBanner: String? = nil
 
     var body: some View {
         VStack(spacing: 0) {
-            TabStrip(model: model)
+            if let harnessBanner {
+                Text(harnessBanner)
+                    .font(.callout.weight(.semibold))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 6)
+                    .background(.orange)
+                    .foregroundStyle(.black)
+            }
+            HStack(spacing: 8) {
+                TabStrip(model: model)
+                // Always visible: never moved into a toolbar overflow menu.
+                GuardianBadge(state: model.guardianState, isFakeTunnel: harnessBanner != nil)
+                    .font(.callout)
+                    .padding(.trailing, 10)
+                    .fixedSize()
+            }
             Divider()
+            if let controller = activeController, controller.isLoading {
+                ProgressView(value: controller.progress)
+                    .progressViewStyle(.linear)
+                    .frame(height: 2)
+            }
             content
         }
         .toolbar {
-            ToolbarItem(placement: .navigation) {
-                GuardianBadge(state: model.guardianState)
+            ToolbarItemGroup(placement: .navigation) {
+                NavigationButtons(controller: activeController)
             }
             ToolbarItem(placement: .principal) {
-                AddressField(text: $address) { model.submitAddress(address) }
-                    .frame(minWidth: 360, idealWidth: 560)
+                AddressBar(controller: activeController, feedback: model.addressFeedback) { text in
+                    model.submitAddress(text)
+                }
+                .frame(minWidth: 280, idealWidth: 560, maxWidth: 760)
             }
         }
         .navigationTitle("Nameless") // Generic title: no page title in window lists or previews.
+        .toolbar(removing: .title)   // Keep the toolbar's width for the address bar.
+        .sheet(item: permissionBinding) { prompt in
+            PermissionSheet(prompt: prompt) { granted in
+                activeController?.answerPermission(id: prompt.id, granted: granted)
+            }
+        }
+        .sheet(item: externalSchemeBinding) { prompt in
+            ExternalSchemeSheet(prompt: prompt) { open in
+                if let url = activeController?.answerExternalScheme(id: prompt.id, open: open) {
+                    NSWorkspace.shared.open(url)
+                }
+            }
+        }
+    }
+
+    /// The selected tab's controller, only while browsing is allowed.
+    private var activeController: BrowserTabController? {
+        guard model.isProtected, let controller = model.selectedTab?.controller, !controller.isSuspended else { return nil }
+        return controller
     }
 
     @ViewBuilder private var content: some View {
-        if model.isProtected, let tab = model.selectedTab, let controller = tab.controller, !controller.isSuspended {
-            WebViewHost(webView: controller.webView)
+        if let controller = activeController {
+            ZStack {
+                WebViewHost(webView: controller.webView)
+                if let failure = controller.failure {
+                    ErrorPage(failure: failure, url: controller.failedURL) { controller.reload() }
+                }
+            }
         } else {
             GateBlockedView(state: model.guardianState, feedback: model.addressFeedback)
         }
     }
+
+    // Dismissing a sheet any other way (Esc, window close) counts as "Don't Allow" / "Cancel".
+    private var permissionBinding: Binding<PermissionPrompt?> {
+        Binding(
+            get: { activeController?.pendingPermission },
+            set: { newValue in
+                if newValue == nil, let prompt = activeController?.pendingPermission {
+                    activeController?.answerPermission(id: prompt.id, granted: false)
+                }
+            }
+        )
+    }
+
+    private var externalSchemeBinding: Binding<ExternalSchemePrompt?> {
+        Binding(
+            get: { activeController?.pendingExternalScheme },
+            set: { newValue in
+                if newValue == nil, let prompt = activeController?.pendingExternalScheme {
+                    _ = activeController?.answerExternalScheme(id: prompt.id, open: false)
+                }
+            }
+        )
+    }
 }
 
-/// UI-01 groundwork: plain text field, no suggestions, no network on keystrokes (APP-03).
-struct AddressField: View {
-    @Binding var text: String
-    var onSubmit: () -> Void
+// MARK: - Toolbar
+
+struct NavigationButtons: View {
+    let controller: BrowserTabController?
 
     var body: some View {
-        TextField("Address", text: $text)
-            .textFieldStyle(.roundedBorder)
-            .autocorrectionDisabled()
-            .textContentType(nil)
-            .onSubmit(onSubmit)
+        Button { controller?.goBack() } label: { Image(systemName: "chevron.left") }
+            .disabled(!(controller?.canGoBackOrDismiss ?? false))
+            .help("Back")
+            .keyboardShortcut("[", modifiers: .command)
+        Button { controller?.goForward() } label: { Image(systemName: "chevron.right") }
+            .disabled(!(controller?.canGoForward ?? false))
+            .help("Forward")
+            .keyboardShortcut("]", modifiers: .command)
+        if controller?.isLoading == true {
+            Button { controller?.stopLoading() } label: { Image(systemName: "xmark") }
+                .help("Stop")
+                .keyboardShortcut(".", modifiers: .command)
+        } else {
+            Button { controller?.reload() } label: { Image(systemName: "arrow.clockwise") }
+                .disabled(controller == nil)
+                .help("Reload")
+                .keyboardShortcut("r", modifiers: .command)
+        }
+    }
+}
+
+/// UI-01: shows the committed origin when not editing; never suggests, never sends keystrokes anywhere.
+struct AddressBar: View {
+    let controller: BrowserTabController?
+    let feedback: String?
+    let onSubmit: (String) -> Void
+
+    @State private var text = ""
+    @FocusState private var isEditing: Bool
+
+    var body: some View {
+        HStack(spacing: 6) {
+            SecurityIcon(display: controller?.originDisplay)
+            ZStack(alignment: .leading) {
+                TextField("Address", text: $text)
+                    .textFieldStyle(.plain)
+                    .autocorrectionDisabled()
+                    .textContentType(nil)
+                    .focused($isEditing)
+                    .onSubmit { onSubmit(text); isEditing = false }
+                    .opacity(isEditing ? 1 : 0)
+                if !isEditing {
+                    CommittedOrigin(display: controller?.originDisplay)
+                        .contentShape(.rect)
+                        .onTapGesture { isEditing = true }
+                }
+            }
+            if controller?.originDisplay?.isInternationalized == true {
+                Text("IDN")
+                    .font(.caption2.weight(.bold))
+                    .padding(.horizontal, 4)
+                    .background(.orange.opacity(0.25), in: .rect(cornerRadius: 3))
+                    .help("This address contains international characters, shown in punycode (xn--) form so look-alike names are visible.")
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 7))
+        .onChange(of: isEditing) { _, editing in
+            if editing { text = controller?.originDisplay?.editableText ?? "" }
+        }
+        .onChange(of: controller?.committedURL) { _, _ in
+            if !isEditing { text = controller?.originDisplay?.editableText ?? "" }
+        }
+    }
+}
+
+struct CommittedOrigin: View {
+    let display: OriginDisplay?
+
+    var body: some View {
+        if let display {
+            // Host elided from the left so the registrable end of the name stays visible.
+            Text(display.summary)
+                .lineLimit(1)
+                .truncationMode(.head)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            Text("Address")
+                .foregroundStyle(.tertiary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
+struct SecurityIcon: View {
+    let display: OriginDisplay?
+
+    var body: some View {
+        switch display?.security {
+        case .secure?:
+            Image(systemName: "lock.fill").foregroundStyle(.secondary).help("Encrypted connection (HTTPS)")
+        case .notSecure?:
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red).help("Not secure")
+        default:
+            Image(systemName: "globe").foregroundStyle(.tertiary)
+        }
     }
 }
 
@@ -90,16 +254,32 @@ struct TabButton: View {
 }
 
 /// Truthful status label (spec §17.2 rule 10): configured / connected / verified / blocked.
-/// "Protected" appears only when the Guardian's gate is open.
+/// "Tunnel verified" appears only when the Guardian's gate is open.
 struct GuardianBadge: View {
     let state: GuardianState
+    /// The DEBUG harness runs a fake tunnel; it must never show a green "verified" badge.
+    var isFakeTunnel = false
 
     var body: some View {
+        if isFakeTunnel {
+            Label("Fake tunnel (test)", systemImage: "exclamationmark.shield")
+                .labelStyle(.titleAndIcon)
+                .foregroundStyle(.orange)
+                .help("Offline test harness: the tunnel checks are simulated. Nothing is protected.")
+        } else {
+            realBadge
+        }
+    }
+
+    private var realBadge: some View {
         Label(GuardianText.title(for: state), systemImage: state.isProtected ? "checkmark.shield" : "xmark.shield")
+            .labelStyle(.titleAndIcon)
             .foregroundStyle(state.isProtected ? .green : .red)
-            .help(GuardianText.title(for: state))
+            .help(GuardianText.explanation(for: state))
     }
 }
+
+// MARK: - Content
 
 struct GateBlockedView: View {
     let state: GuardianState
@@ -135,6 +315,122 @@ struct GateBlockedView: View {
             .frame(maxWidth: 640, alignment: .leading)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// Native error page. No "proceed anyway" exists for any failure (TLS-03).
+struct ErrorPage: View {
+    let failure: NavigationFailure
+    let url: URL?
+    let retry: () -> Void
+
+    var body: some View {
+        let text = ErrorText.describe(failure)
+        VStack(alignment: .leading, spacing: 14) {
+            Label(text.title, systemImage: text.symbol)
+                .font(.title2.weight(.semibold))
+            if let host = OriginDisplay.make(for: url)?.summary {
+                Text(host).font(.body.monospaced()).foregroundStyle(.secondary)
+            }
+            Text(text.detail).fixedSize(horizontal: false, vertical: true)
+            if text.canRetry {
+                Button("Try Again", action: retry).keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(32)
+        .frame(maxWidth: 560, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(.background)
+    }
+}
+
+// MARK: - Prompts
+
+/// PD-01: names the top-level origin; buttons stay disabled for 500 ms after showing and after
+/// any focus change.
+struct PermissionSheet: View {
+    let prompt: PermissionPrompt
+    let answer: (Bool) -> Void
+
+    var body: some View {
+        DelayedConfirmation(
+            symbol: "hand.raised",
+            title: "\(prompt.origin) wants to \(prompt.capability.displayName).",
+            detail: "This permission lasts only until you close this tab. Nameless never remembers it.",
+            confirmTitle: "Allow",
+            cancelTitle: "Don't Allow",
+            confirmEnabled: true,
+            answer: answer
+        )
+    }
+}
+
+/// PD-05: names the scheme and the app; nothing launches without an explicit click.
+struct ExternalSchemeSheet: View {
+    let prompt: ExternalSchemePrompt
+    let answer: (Bool) -> Void
+
+    var body: some View {
+        let target = prompt.appName.map { "open \($0)" } ?? "open another app"
+        DelayedConfirmation(
+            symbol: "arrow.up.forward.app",
+            title: "\(prompt.requestingOrigin) wants to \(target).",
+            detail: prompt.appName == nil
+                ? "No app on this Mac can open “\(prompt.scheme):” links, so nothing will happen."
+                : "The link uses “\(prompt.scheme):”. Opening it hands the link to another app, outside Nameless's protections.",
+            confirmTitle: "Open",
+            cancelTitle: "Cancel",
+            confirmEnabled: prompt.appName != nil,
+            answer: answer
+        )
+    }
+}
+
+struct DelayedConfirmation: View {
+    let symbol: String
+    let title: String
+    let detail: String
+    let confirmTitle: String
+    let cancelTitle: String
+    let confirmEnabled: Bool
+    let answer: (Bool) -> Void
+
+    @State private var gate = PromptActivationGate(shownAt: .now)
+    @State private var tick = 0
+
+    var body: some View {
+        let enabled = gate.isEnabled(at: .now)
+        VStack(alignment: .leading, spacing: 14) {
+            Label(title, systemImage: symbol)
+                .font(.headline)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(detail).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Spacer()
+                Button(cancelTitle) { answer(false) }
+                    .keyboardShortcut(.cancelAction)
+                    .disabled(!enabled)
+                Button(confirmTitle) { answer(true) }
+                    .disabled(!enabled || !confirmEnabled)
+            }
+        }
+        .padding(20)
+        .frame(width: 420)
+        .id(tick)
+        .task(id: tick) {
+            let wait = gate.remaining(at: .now)
+            if wait > .zero {
+                try? await Task.sleep(for: wait)
+                tick += 1
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in focusChanged() }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in focusChanged() }
+    }
+
+    private func focusChanged() {
+        gate.focusChanged(at: .now)
+        tick += 1
     }
 }
 

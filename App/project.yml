@@ -9,6 +9,11 @@ options:
 packages:
   NamelessKit:
     path: ..
+# Signing lives in xcconfig files so your Team ID stays out of the public repo:
+# Signing.xcconfig (committed, ad-hoc by default) includes Local.xcconfig (git-ignored).
+configFiles:
+  Debug: Signing.xcconfig
+  Release: Signing.xcconfig
 settings:
   base:
     SWIFT_VERSION: "6.0"
@@ -16,12 +21,6 @@ settings:
     ENABLE_HARDENED_RUNTIME: YES
     ENABLE_USER_SCRIPT_SANDBOXING: YES
     DEAD_CODE_STRIPPING: YES
-    # Ad-hoc signing for local builds. Real signing needs DEVELOPMENT_TEAM (docs/PREREQUISITES.md B1).
-    CODE_SIGN_STYLE: Manual
-    CODE_SIGN_IDENTITY: "-"
-    DEVELOPMENT_TEAM: ""
-    # Xcode omits the hardened-runtime flag for ad-hoc ("-") signing; force it so APP-01 holds locally too.
-    OTHER_CODE_SIGN_FLAGS: "--options=runtime"
     # No separate debug/previews dylib: hardened-runtime library validation rejects an ad-hoc one,
     # and it is extra loadable code we do not need.
     ENABLE_DEBUG_DYLIB: NO
@@ -45,6 +44,7 @@ targets:
       path: Nameless/Info.plist
       properties:
         CFBundleDisplayName: Nameless
+        CFBundlePackageType: $(PRODUCT_BUNDLE_PACKAGE_TYPE)
         CFBundleShortVersionString: "0.0.1"
         CFBundleVersion: "1"
         LSApplicationCategoryType: public.app-category.productivity
@@ -65,3 +65,117 @@ targets:
         PRODUCT_NAME: Nameless
         GENERATE_INFOPLIST_FILE: NO
         COMBINE_HIDPI_IMAGES: YES
+
+  # ---- THROWAWAY SPIKE: docs/EXPERIMENTS.md Q15. Needs a real team (App/Local.xcconfig). ----
+  TunnelLab:
+    type: application
+    platform: macOS
+    sources:
+      - path: TunnelLab
+    dependencies:
+      - target: TunnelLabExtension
+        embed: true
+        codeSign: true
+    info:
+      path: TunnelLab/Info.plist
+      properties:
+        CFBundleDisplayName: Nameless Tunnel Lab
+        CFBundlePackageType: $(PRODUCT_BUNDLE_PACKAGE_TYPE)
+        CFBundleShortVersionString: "0.0.1"
+        CFBundleVersion: "1"
+        LSMinimumSystemVersion: "27.0"
+        NSQuitAlwaysKeepsWindows: false
+    entitlements:
+      path: TunnelLab/TunnelLab.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+        com.apple.security.network.client: true
+        com.apple.developer.system-extension.install: true
+        com.apple.developer.networking.networkextension: [packet-tunnel-provider]
+        com.apple.security.application-groups: [$(TeamIdentifierPrefix)app.nameless.TunnelLab]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.nameless.TunnelLab
+        PRODUCT_NAME: TunnelLab
+        GENERATE_INFOPLIST_FILE: NO
+
+  TunnelLabExtension:
+    type: system-extension
+    platform: macOS
+    sources:
+      - path: TunnelLabExtension
+    info:
+      path: TunnelLabExtension/Info.plist
+      properties:
+        CFBundleDisplayName: Nameless Tunnel Lab Provider
+        CFBundlePackageType: $(PRODUCT_BUNDLE_PACKAGE_TYPE)
+        CFBundleShortVersionString: "0.0.1"
+        CFBundleVersion: "1"
+        LSMinimumSystemVersion: "27.0"
+        NSSystemExtensionUsageDescription: Hello-world packet tunnel used to test System Extension activation for Nameless.
+        NetworkExtension:
+          NEMachServiceName: $(TeamIdentifierPrefix)app.nameless.TunnelLab.PacketTunnel
+          NEProviderClasses:
+            com.apple.networkextension.packet-tunnel: $(PRODUCT_MODULE_NAME).PacketTunnelProvider
+    entitlements:
+      path: TunnelLabExtension/TunnelLabExtension.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+        com.apple.security.network.client: true
+        com.apple.security.network.server: true
+        com.apple.developer.networking.networkextension: [packet-tunnel-provider]
+        com.apple.security.application-groups: [$(TeamIdentifierPrefix)app.nameless.TunnelLab]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.nameless.TunnelLab.PacketTunnel
+        PRODUCT_NAME: app.nameless.TunnelLab.PacketTunnel
+        GENERATE_INFOPLIST_FILE: NO
+
+  # ---- DEBUG-ONLY OFFLINE HARNESS: real browser shell, fake tunnel, NO network entitlement. ----
+  NamelessHarness:
+    type: application
+    platform: macOS
+    sources:
+      - path: Nameless
+        excludes:
+          - NamelessApp.swift
+          - Info.plist
+          - Nameless.entitlements
+      - path: Harness
+        excludes:
+          - HarnessPages
+      - path: Harness/HarnessPages
+        type: folder
+        buildPhase: resources
+    dependencies:
+      - package: NamelessKit
+        product: BrowserCore
+      - package: NamelessKit
+        product: NetworkGuardian
+      - package: NamelessKit
+        product: SessionIsolation
+      - package: NamelessKit
+        product: Diagnostics
+      - package: NamelessKit
+        product: GuardianTestSupport
+    info:
+      path: Harness/Info.plist
+      properties:
+        CFBundleDisplayName: Nameless Offline Harness
+        CFBundlePackageType: $(PRODUCT_BUNDLE_PACKAGE_TYPE)
+        CFBundleShortVersionString: "0.0.1"
+        CFBundleVersion: "1"
+        LSMinimumSystemVersion: "27.0"
+        NSQuitAlwaysKeepsWindows: false
+    entitlements:
+      path: Harness/NamelessHarness.entitlements
+      properties:
+        # WebKit will not launch its content process without network.client (see HarnessApp.swift);
+        # the harness stays offline through its navigation scope and a dead per-store proxy.
+        com.apple.security.app-sandbox: true
+        com.apple.security.network.client: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.nameless.NamelessHarness
+        PRODUCT_NAME: NamelessHarness
+        GENERATE_INFOPLIST_FILE: NO

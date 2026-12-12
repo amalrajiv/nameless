@@ -23,20 +23,20 @@ Status values:
 | NET-06 | Provider crash/upgrade/boot | Blocked (B1) | — | — | Q4 |
 | NET-07 | Key custody | Blocked (B1) | — | — | Provider Keychain context; disk scan |
 | NET-10 | VPN controls and relay/config selection | Not started | — | — | Config import parser, provider messaging, UI |
-| TLS-01 | HTTPS-only top-level | Logic built | `WebViewFactory` (`preferredHTTPSNavigationPolicy = .errorOnFailure`, re-asserted per navigation in `BrowserTabController`) | `WebViewFactoryTests.hardenedConfiguration` | Native interstitial; in-memory exceptions; badssl/sslstrip tests |
+| TLS-01 | HTTPS-only top-level | Logic built; native error page built | `WebViewFactory` (`preferredHTTPSNavigationPolicy = .errorOnFailure`, re-asserted per navigation in `BrowserTabController`) | `WebViewFactoryTests.hardenedConfiguration` | Native interstitial; in-memory exceptions; badssl/sslstrip tests |
 | TLS-02 | Subresource/WebSocket upgrade | Not started | — | — | `make-https` rule list (needs Content Shield pipeline) |
 | TLS-03 | Certificate hard-fail, no legacy TLS | Logic built | `Sources/BrowserCore/TrustDecision.swift`, `BrowserTabController` | `TrustDecisionTests` | Download delegate path; badssl suite live |
 | ISO-01 | One non-persistent store per capsule | Logic built | `Sources/SessionIsolation/*` | `CapsuleTests`, `WebViewFactoryTests` | Storage-partitioning test pages; HSTS/TLS-resumption scope (Q19) |
 | ISO-02 | No persistence on disk | Partial | `App/Nameless/AppDelegate.swift` (no saved state), `NamelessApp.swift` | Manual: container contained `tmp/…savedState` on first run; after the fix, none during run or after quit | Q7 full residue audit with WebKit loaded (quit, force-quit, crash) |
-| ISO-03 | Lockdown by default | Logic built | `WebViewFactory`, `BrowserTabController` | `WebViewFactoryTests.hardenedConfiguration` (read-back only) | Q8 probe page proves features are actually removed |
+| ISO-03 | Lockdown by default | **Partial: verified in harness** ([Q8](experiments/Q8.md)) | `WebViewFactory`, `BrowserTabController` | `WebViewFactoryTests.hardenedConfiguration` (read-back only) | Q8 probe page proves features are actually removed |
 | ISO-04 | Third-party cookie block | Not started | — | — | `block-cookies` rule; Q1 |
 | CS-03 | Loopback/private-network block | Partial (URL-host layer) | `Sources/BrowserCore/HostClassifier.swift`, `NavigationPolicy`, `URLIntake` | `HostClassifierTests`, `NavigationPolicyTests` | Subresource content rules; provider DNS-answer filter; packet drop; rebinding test |
-| CS-05 | WebRTC off by default | Logic built (via ISO-03) | `WebViewFactory` | — | Q3/Q8 probe; STUN canary |
-| PD-01 | Default-deny permissions | Logic built | `Sources/PermissionPolicy/*`, `BrowserTabController` | `PermissionPolicyTests` | Native prompt UI with 500 ms activation delay; permission.site run. Currently every prompt resolves to deny (D-007) |
+| CS-05 | WebRTC off by default | **Partial: `RTCPeerConnection` absent under Lockdown, verified in harness** | `WebViewFactory` | — | Q3/Q8 probe; STUN canary |
+| PD-01 | Default-deny permissions | Logic + prompt UI built (origin named, 500 ms delay, focus reset) | `Sources/PermissionPolicy/*`, `BrowserTabController` | `PermissionPolicyTests` | Native prompt UI with 500 ms activation delay; permission.site run. The prompt cannot be shown live yet: it needs an https page, which needs the tunnel. Location request verified denied without prompt in the harness |
 | PD-02 | Download confirmation | Logic built (refuse-all) | `Sources/DownloadProtection/DownloadLifecycle.swift`, `BrowserTabController` | `DownloadLifecycleTests` | Confirmation UI + save panel; currently all downloads refused (D-008) |
 | PD-03 | Quarantine, no where-from | Not started | — | — | Q23 |
 | PD-04 | Dangerous types and filenames | Logic built | `FilenameSanitizer.swift`, `FileTypePolicy.swift` | `FilenameSanitizerTests`, `FileTypePolicyTests` | Wiring into the download flow; full spoofed-name corpus |
-| PD-05 | External schemes and popups | Logic built | `NavigationPolicy`, `BrowserTabController` (`createWebViewWith` refuses windows) | `NavigationPolicyTests` | External-scheme confirmation UI (nothing is launched today) |
+| PD-05 | External schemes and popups | **Partial: verified in harness** (confirmation sheet names the app, delayed buttons, no launch without click, script-triggered launch refused, window.open returns null, target=_blank stays in tab) | `NavigationPolicy`, `BrowserTabController` (`createWebViewWith` refuses windows) | `NavigationPolicyTests` | Live test on real sites |
 | APP-01 | Sandbox, hardened runtime, entitlement allow-list | Partial | `App/project.yml`, `config/entitlements-allowlist.txt`, `scripts/check-entitlements.sh` | Script passes on the Debug build (4 entitlements, hardened runtime on) | Developer ID signing, notarisation, CI job, `--release` check (Debug has `get-task-allow`) |
 | APP-02 | Authenticated IPC; hostile WebContent | Partial | No script-message handlers registered; delegates only allow/deny | — | Provider messaging with code-signing requirement; message fuzzing |
 | APP-03 | No ancillary traffic | Partial | No suggestions/favicons/previews; Safe Browsing off; probes only when tunnel connected | `noProbeTrafficUnlessTunnelReportsConnected`; manual: `lsof` showed no sockets while running | Idle capture with process attribution |
@@ -52,6 +52,6 @@ Status values:
 | CS-01, CS-02 | Not started | Phase 4 |
 | CS-04 | Partial | Lockdown removes WebTransport (Q8 to confirm); prefetch and WebAuthn not handled |
 | CS-06 | Not started | |
-| UI-01 | Partial | Userinfo URLs refused; address bar does not yet show the committed origin, punycode or the security indicator |
+| UI-01 | Partial | Committed origin only, punycode for non-ASCII, percent-encoded for undecodable hosts, userinfo hidden, IPv6 bracketed, lock / warning icon, IDN badge; fuzz corpus in `OriginDisplayFuzzTests`. Missing: registrable-domain emphasis (needs the Public Suffix List) |
 | APP-05, APP-06, APP-07 | Not started | No dependencies yet, so APP-07 has nothing to pin |
 | APP-08 | Partial | See P0 table |

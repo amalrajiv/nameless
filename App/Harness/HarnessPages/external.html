@@ -1,0 +1,9 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Other apps</title><link rel="stylesheet" href="style.css"></head>
+<body><h1>Other apps</h1>
+<p class="lead">Clicking must show a Nameless sheet naming the app. Its buttons stay disabled for half a second. Nothing opens unless you click Open.</p>
+<ul>
+<li><a href="mailto:nobody@example.invalid">mailto: link</a>: names your mail app</li>
+<li><a href="nameless-no-such-app:hello">unknown scheme</a>: says no app can open it; Open stays disabled</li>
+</ul>
+<p>Without a click, scripts cannot trigger it: <button onclick="setTimeout(()=>location.href='mailto:x@example.invalid',1500)">Try after 1.5 s delay</button> (expected: no sheet)</p>
+<p><a href="index.html">Index</a></p></body></html>

@@ -8,14 +8,22 @@ public enum WebViewFactory {
     /// Hardened configuration for a capsule's store. Content rule lists (TLS-02, ISO-04, CS-01, CS-03)
     /// are added here once the Content Shield pipeline exists; until then the web view is never
     /// created in production because the gate cannot open.
-    public static func makeConfiguration(store: WKWebsiteDataStore) -> WKWebViewConfiguration {
+    public static func makeConfiguration(
+        store: WKWebsiteDataStore,
+        schemeHandlers: [String: any WKURLSchemeHandler] = [:]
+    ) -> WKWebViewConfiguration {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = store
+        // Only the DEBUG offline harness passes a handler; production passes none.
+        for (scheme, handler) in schemeHandlers {
+            configuration.setURLSchemeHandler(handler, forURLScheme: scheme)
+        }
 
         // ISO-03: Lockdown-level engine for every main-frame navigation. Re-asserted per navigation
         // in BrowserTabController so a per-site relaxation can never be persisted.
         configuration.defaultWebpagePreferences.securityRestrictionMode = .lockdown
         // TLS-01: upgrade top-level http and end in an error, never a cleartext fallback.
+        // BrowserTabController sets this per navigation (web schemes only); this is the default.
         configuration.defaultWebpagePreferences.preferredHTTPSNavigationPolicy = .errorOnFailure
         configuration.defaultWebpagePreferences.allowsContentJavaScript = true
         configuration.upgradeKnownHostsToHTTPS = true
@@ -42,7 +50,13 @@ public enum WebViewFactory {
 
     /// Activates the capsule (which requires a valid `GatePass`) and creates its web view.
     /// Throws without creating any WebKit object if the gate is closed.
-    public static func makeWebView(for capsule: Capsule) throws -> WKWebView {
+    /// - Parameter prepareStore: runs on the capsule's store before any web view uses it, e.g. to
+    ///   set a proxy (which must never change on a live store, TOR-02). Production passes `nil`.
+    public static func makeWebView(
+        for capsule: Capsule,
+        schemeHandlers: [String: any WKURLSchemeHandler] = [:],
+        prepareStore: ((WKWebsiteDataStore) -> Void)? = nil
+    ) throws -> WKWebView {
         let store: WKWebsiteDataStore
         do {
             store = try capsule.activate()
@@ -50,7 +64,8 @@ public enum WebViewFactory {
             SecurityLog.record(.webViewCreationRefused)
             throw FactoryError.gateClosed
         }
-        return makeWebView(configuration: makeConfiguration(store: store))
+        prepareStore?(store)
+        return makeWebView(configuration: makeConfiguration(store: store, schemeHandlers: schemeHandlers))
     }
 
     /// For popups: WebKit supplies a configuration that shares the opener's process and store

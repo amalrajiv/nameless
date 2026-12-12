@@ -1,0 +1,15 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Permissions</title><link rel="stylesheet" href="style.css"></head>
+<body><h1>Permissions</h1>
+<p class="lead">PD-01: requests are denied unless a Nameless prompt names the site. Harness pages are not an https origin, so every request here must be denied without a prompt.</p>
+<p><button onclick="cam()">Request camera</button> → <code id="cam">not run</code></p>
+<p><button onclick="geo()">Request location</button> → <code id="geo">not run</code></p>
+<script>
+async function cam(){ const o=document.getElementById('cam');
+  if(!navigator.mediaDevices){ o.textContent='API unavailable (not a secure context)'; return; }
+  try { await navigator.mediaDevices.getUserMedia({video:true}); o.textContent='GRANTED (unexpected)'; }
+  catch(e){ o.textContent='denied: '+e.name; } }
+function geo(){ const o=document.getElementById('geo');
+  if(!navigator.geolocation){ o.textContent='API unavailable'; return; }
+  navigator.geolocation.getCurrentPosition(()=>o.textContent='GRANTED (unexpected)', e=>o.textContent='denied: code '+e.code); }
+</script>
+<p><a href="index.html">Index</a></p></body></html>

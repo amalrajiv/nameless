@@ -12,3 +12,6 @@ App/Nameless.xcodeproj/
 *.p12
 *.key
 .env
+
+# Local signing settings (your Team ID)
+App/Local.xcconfig

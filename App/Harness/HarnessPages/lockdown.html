@@ -1,0 +1,28 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Lockdown probe</title><link rel="stylesheet" href="style.css"></head>
+<body><h1>Lockdown probe</h1>
+<p class="lead">ISO-03 / CS-05 / CS-04 and spec Q8: under Lockdown these features should be missing.</p>
+<table id="out"><tr><th>Feature</th><th>Present?</th><th>Expected under Lockdown</th></tr></table>
+<script>
+function webgl(){ try { const c=document.createElement('canvas'); return !!(c.getContext('webgl')||c.getContext('webgl2')); } catch(e){ return false; } }
+function wasm(){ try { return typeof WebAssembly==='object' && !!new WebAssembly.Module(Uint8Array.of(0,97,115,109,1,0,0,0)); } catch(e){ return false; } }
+const rows=[
+ ['RTCPeerConnection (WebRTC)', typeof RTCPeerConnection!=='undefined', false],
+ ['WebGL', webgl(), false],
+ ['WebTransport', typeof WebTransport!=='undefined', false],
+ ['Service workers', 'serviceWorker' in navigator, false],
+ ['WebAssembly', wasm(), false],
+ ['SharedArrayBuffer', typeof SharedArrayBuffer!=='undefined', false],
+ ['Web Speech synthesis', 'speechSynthesis' in window, false],
+ ['Gamepad API', 'getGamepads' in navigator, false],
+];
+const t=document.getElementById('out');
+for (const [name, present, expected] of rows) {
+  const tr=t.insertRow(); tr.insertCell().textContent=name;
+  const c=tr.insertCell(); c.textContent=present?'yes':'no'; c.className=(present===expected)?'pass':'fail';
+  tr.insertCell().textContent=expected?'yes':'no';
+}
+document.title = 'Lockdown probe: ' + rows.filter(r=>r[1]!==r[2]).length + ' unexpected';
+</script>
+<p>Secure context: <code id="sc"></code> · GPC: <code id="gpc"></code></p>
+<script>document.getElementById('sc').textContent=String(window.isSecureContext); document.getElementById('gpc').textContent=String(navigator.globalPrivacyControl)</script>
+<p><a href="index.html">Index</a></p></body></html>

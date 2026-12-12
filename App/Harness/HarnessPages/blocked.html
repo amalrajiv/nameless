@@ -1,0 +1,16 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Blocked addresses</title><link rel="stylesheet" href="style.css"></head>
+<body><h1>Blocked addresses</h1>
+<p class="lead">Every link must end on Nameless's native “blocked” page. None may load.</p>
+<table>
+<tr><th>Link</th><th>Expected reason</th></tr>
+<tr><td><a href="http://192.168.1.1/">http://192.168.1.1/</a></td><td>Local network (CS-03)</td></tr>
+<tr><td><a href="http://0x7f000001:8080/">http://0x7f000001:8080/</a></td><td>Loopback in hex (CS-03)</td></tr>
+<tr><td><a href="http://[::1]/">http://[::1]/</a></td><td>IPv6 loopback (CS-03)</td></tr>
+<tr><td><a href="http://printer.local/">http://printer.local/</a></td><td>.local name (CS-03)</td></tr>
+<tr><td><a href="https://web-is-off.invalid/">https://web-is-off.invalid/</a></td><td>The web is off in the harness</td></tr>
+<tr><td><a href="data:text/html,&lt;h1&gt;phish&lt;/h1&gt;">data:text/html,…</a></td><td>Top-level data: (PD-05)</td></tr>
+<tr><td><a href="file:///etc/hosts">file:///etc/hosts</a></td><td>file: (PD-05)</td></tr>
+<tr><td><a href="javascript:document.title='same-page script ran'">javascript:…</a></td><td>Runs in this page (WebKit never asks the browser: it is the page's own script, which it could run anyway). Typed or pasted javascript: addresses are refused by the address bar.</td></tr>
+<tr><td><a href="file:///etc/hosts">file:///etc/hosts</a> (again)</td><td>WebKit refuses file: from a web page before asking Nameless: nothing happens and no error page appears</td></tr>
+</table>
+<p><a href="index.html">Index</a></p></body></html>

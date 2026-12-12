@@ -41,6 +41,13 @@ Method: STRIDE on flows that cross a trust boundary; LINDDUN GO from three obser
 | F9 | Networking process → TLS challenge | Failed `SecTrust` evaluation cancels; deprecated TLS refused; no `.useCredential` for a failed trust | `TrustDecisionTests` + code review |
 | F10 | App → logs | Event codes only; no URL, host, title, filename or IP at any privacy level | `scripts/lint-logging.sh`; Q26 manual |
 
+## Development-only components
+
+| ID | Component | Risk | Invariant | Check |
+|---|---|---|---|---|
+| F11 | `NamelessHarness` (DEBUG) with a fake tunnel | Fake "protected" state or test doubles reaching the product | Nameless never links `GuardianTestSupport`; harness shows a banner and a "Fake tunnel (test)" badge; harness refuses web schemes and uses a dead proxy | `scripts/check-no-test-doubles.sh`, `NavigationScopeTests` |
+| F12 | `TunnelLab` spike | System-wide routing changes | Claims only 198.51.100.0/24; never sets `includeAllNetworks` | Code review; docs/experiments/Q15.md |
+
 ## What Nameless cannot protect against (spec §6.19, ships in the app)
 
 Anonymity or untraceability; a compromised macOS; global or both-ends observers; the VPN provider's metadata view; Tor Browser-grade unlinkability; WebKit zero-days; site isolation; files after the user opens them; screen capture or an unlocked machine; Apple's documented tunnel exclusions; identifiers the user supplies.

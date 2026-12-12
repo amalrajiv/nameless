@@ -17,9 +17,9 @@ Ground rules for every experiment:
 | Q5 | Passkey entitlement for an individual developer? | **blocked** | B1; Apple request form (Account Holder of an organisation) |
 | Q6 | Does Mullvad permit third-party account/device API clients? | not run | Needs a written question to Mullvad (you) |
 | Q7 | What does a non-persistent WKWebView write to disk? | not run | Experiment target |
-| Q8 | Can a third-party app set Lockdown / `securityRestrictionMode`, and what does it disable? | not run | Experiment target |
+| Q8 | Can a third-party app set Lockdown / `securityRestrictionMode`, and what does it disable? | **answered: yes** ([result](experiments/Q8.md)) | — |
 | Q14 | GotaTun library usable from Swift (handshake time, rebinding)? | not run | None for the build half; B1 for the in-extension half |
-| Q15 | System Extension activation on clean macOS 27? | **blocked** | B1, B2, B3 |
+| Q15 | System Extension activation on clean macOS 27? | dev Mac: pass ([result](experiments/Q15.md)); clean install not run | Clean-install half: B3 |
 | Q16 | Do packet-tunnel extensions run in macOS VMs? | **blocked** | B1, B2 |
 
 ---
@@ -77,6 +77,8 @@ Email Mullvad support asking whether a third-party client may call `auth/v1/toke
 **Steps.** `git clone https://github.com/mullvad/gotatun` at a pinned tag; `cargo build --lib --no-default-features --target aarch64-apple-darwin`; write a minimal C header for create/handshake-time/rebind; link into a Swift test executable; record licence (MPL-2.0), build time, binary size, and whether handshake age is observable.
 **Decides.** Engine choice (spec §8.10).
 
-## Q15 / Q16 — Activation on clean macOS 27, and in a VM (blocked)
+## Q15 / Q16 — Activation on clean macOS 27, and in a VM
+
+**Spike:** `App/TunnelLab` + `App/TunnelLabExtension` (throwaway). Hello-world provider that claims only 198.51.100.0/24 and drops it; `includeAllNetworks` off so it cannot cut off the Mac. Build with `xcodebuild -scheme TunnelLab -allowProvisioningUpdates`, copy to `/Applications`, click Activate, approve in System Settings, then Install configuration → Connect → Send test packet → Ask provider (expect `packetsDropped >= 1`).
 
 Hello-world `NEPacketTunnelProvider` System Extension, activated with `OSSystemExtensionRequest.activationRequest` from `/Applications`. Record each approval prompt and `systemextensionsctl list` output. Repeat in a `tart`/UTM macOS 27 guest.

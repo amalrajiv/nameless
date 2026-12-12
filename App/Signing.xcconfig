@@ -1,0 +1,10 @@
+// Default signing: ad hoc, so anyone can build the Nameless app without an Apple team.
+// The TunnelLab targets need a real team (Network Extension entitlements require a profile).
+// To sign with your team, copy Local.xcconfig.example to Local.xcconfig (git-ignored).
+CODE_SIGN_STYLE = Manual
+CODE_SIGN_IDENTITY = -
+DEVELOPMENT_TEAM =
+// Xcode omits the hardened-runtime flag for ad-hoc ("-") signing; force it so APP-01 holds locally too.
+OTHER_CODE_SIGN_FLAGS = --options=runtime
+
+#include? "Local.xcconfig"

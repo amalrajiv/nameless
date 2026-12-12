@@ -1,0 +1,10 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Pop-ups</title><link rel="stylesheet" href="style.css"></head>
+<body><h1>Pop-ups</h1>
+<p class="lead">Nameless never opens new windows. A clicked target=_blank link opens in this tab instead.</p>
+<ul>
+<li><a href="nav-b.html" target="_blank">target=_blank link to page B</a>: page B opens in this tab</li>
+<li><button onclick="document.getElementById('r').textContent = String(window.open('nav-a.html'))">window.open on click</button> → <code id="r">not run</code> (expected: null)</li>
+</ul>
+<p>Automatic window.open on load returned: <code id="auto"></code> (expected: null)</p>
+<script>document.getElementById('auto').textContent = String(window.open('nav-a.html'))</script>
+<p><a href="index.html">Index</a></p></body></html>
