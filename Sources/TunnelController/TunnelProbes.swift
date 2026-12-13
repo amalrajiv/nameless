@@ -6,14 +6,28 @@ import Network
 ///
 /// Makes an HTTPS request to Mullvad's exit check with `requiredInterface` set to each physical
 /// interface (Wi-Fi, Ethernet), then judges **where it came out**, not whether it connected:
-/// - no connection or no answer: nothing left directly (pass);
 /// - the answer says the exit is Mullvad: macOS pulled the bound socket into the tunnel (pass);
-/// - any other exit: traffic left outside the tunnel (leak).
+/// - the kernel refuses to route the bound connection (`ENETUNREACH`, `EHOSTUNREACH`,
+///   `ENETDOWN`): nothing can leave over that interface (pass, the strongest one available);
+/// - any other exit: traffic left outside the tunnel (leak);
+/// - no answer, a timeout or an unreadable answer: **unknown**, which keeps the gate closed.
 ///
 /// Why not "the bound connection must fail" (spec NET-02 wording): on macOS 27.2.1 with
 /// `includeAllNetworks`, a socket bound to the physical interface is routed into the tunnel and
 /// succeeds through Mullvad (found 13 Dec 2026, docs/experiments/NET-01.md). Treating "connected"
 /// as a leak reported a false positive and kept the gate closed on a correctly enforced tunnel.
+///
+/// Silence proves nothing on its own (hardening plan P0-5): a captive portal, a dead link, a
+/// firewall drop and a bug in this probe all look the same. So every round runs a **control**
+/// first, an unbound request that must come out at a Mullvad exit. Only if that control passed may
+/// a bound probe's silence be judged, and even then a timeout is `unknown`, never a pass. An
+/// answer from a non-Mullvad exit is a leak whatever the control says. Every physical interface
+/// must be conclusive; one inconclusive interface makes the whole round `unknown` (D-022).
+///
+/// Not covered here: UDP 443 (QUIC) and UDP 53 (DNS). A UDP datagram carries no exit identity, so
+/// this probe cannot tell a datagram the tunnel captured from one that leaked, and calling an
+/// answer "captured" would pass a leaked DNS query. Those two need flow-level observation (the
+/// per-tab proxy or a monitor-mode content filter, hardening plan P0-2), not this probe.
 public struct PhysicalInterfaceExitProbe: PhysicalInterfaceProbe {
     static let host = "ipv4.am.i.mullvad.net"
     public let timeout: Duration
@@ -26,18 +40,30 @@ public struct PhysicalInterfaceExitProbe: PhysicalInterfaceProbe {
         let interfaces = await Self.physicalInterfaces()
         // No physical interface: nothing to test, and the tunnel could not work either.
         guard !interfaces.isEmpty else { return .unknown }
-        var sawUnreadableAnswer = false
+        // The control goes first and is bound to no interface, so it takes the same path as the
+        // app's own traffic. Without a Mullvad answer here, silence on a bound socket may mean the
+        // network is down rather than blocked, and the round has proved nothing either way.
+        let control = await exit(via: nil)
+        var results: [Exit] = []
         for interface in interfaces {
-            switch await exit(via: interface) {
-            case .notMullvad: return .reachedNetwork
-            case .unreadable: sawUnreadableAnswer = true
-            case .mullvad, .noAnswer: continue
-            }
+            results.append(await exit(via: interface))
         }
-        return sawUnreadableAnswer ? .unknown : .blockedAsExpected
+        return Self.decide(control: control, probes: results)
     }
 
-    enum Exit: Equatable { case mullvad, notMullvad, noAnswer, unreadable }
+    /// The round's verdict. Pure, so the whole outcome table is testable without a network.
+    ///
+    /// A bound probe that answered from a non-Mullvad exit is a leak whatever the control did: the
+    /// answer itself is the evidence. Otherwise `unknown` is the default in both directions: no
+    /// control, no interfaces, and silence or an unreadable answer on any interface.
+    static func decide(control: Exit, probes: [Exit]) -> NegativeProbeResult {
+        if probes.contains(.notMullvad) { return .reachedNetwork }
+        guard control == .mullvad, !probes.isEmpty else { return .unknown }
+        let inconclusive = probes.contains { $0 == .noAnswer || $0 == .unreadable }
+        return inconclusive ? .unknown : .blockedAsExpected
+    }
+
+    enum Exit: Equatable { case mullvad, notMullvad, blocked, noAnswer, unreadable }
 
     /// Wi-Fi and wired interfaces currently present (utun and loopback are excluded).
     static func physicalInterfaces() async -> [NWInterface] {
@@ -53,8 +79,9 @@ public struct PhysicalInterfaceExitProbe: PhysicalInterfaceProbe {
         }
     }
 
-    /// One HTTP/1.0 request over TLS (system trust evaluation), bound to `interface`.
-    private func exit(via interface: NWInterface) async -> Exit {
+    /// One HTTP/1.0 request over TLS (system trust evaluation), bound to `interface` when one is
+    /// given. `nil` is the unbound control.
+    private func exit(via interface: NWInterface?) async -> Exit {
         await withCheckedContinuation { continuation in
             let parameters = NWParameters(tls: NWProtocolTLS.Options(), tcp: NWProtocolTCP.Options())
             parameters.requiredInterface = interface
@@ -72,7 +99,9 @@ public struct PhysicalInterfaceExitProbe: PhysicalInterfaceProbe {
                 case .ready:
                     connection.send(content: request, completion: .contentProcessed { _ in })
                     Self.readAll(connection, into: Data()) { data in finish(Self.classify(response: data)) }
-                case .failed, .cancelled:
+                case .failed(let error):
+                    finish(Self.classify(failure: error))
+                case .cancelled:
                     finish(.noAnswer)
                 default:
                     break // .waiting: unusable path; the timeout decides.
@@ -99,7 +128,22 @@ public struct PhysicalInterfaceExitProbe: PhysicalInterfaceProbe {
         }
     }
 
-    /// Reads `mullvad_exit_ip` from an HTTP response. Pure, for tests.
+    /// A routing refusal is the strongest pass available: the kernel would not put this packet on
+    /// the physical link, so there is nothing for it to leak through. Every other failure is
+    /// `unknown`. A refused or timed-out connection means something answered or nothing did, and
+    /// neither says where the packet went.
+    static func classify(failure error: NWError) -> Exit {
+        guard case .posix(let code) = error else { return .noAnswer }
+        switch code {
+        case .ENETUNREACH, .EHOSTUNREACH, .ENETDOWN:
+            return .blocked
+        default:
+            return .noAnswer
+        }
+    }
+
+    /// Reads `mullvad_exit_ip` from an HTTP response. Pure, for tests. An empty or truncated
+    /// response is `noAnswer`, which the round verdict treats as unknown.
     static func classify(response: Data) -> Exit {
         guard let text = String(data: response, encoding: .utf8), !text.isEmpty else { return .noAnswer }
         guard text.hasPrefix("HTTP/1."), text.contains(" 200 "),

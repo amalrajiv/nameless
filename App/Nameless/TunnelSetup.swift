@@ -213,9 +213,11 @@ struct TunnelSetupView: View {
 ///
 /// Runs entirely inside the app because, if macOS blocks traffic as it should, nothing outside
 /// this Mac (including a remote assistant) can reach it during the test. Steps:
-///   1. Connected: exit check must say Mullvad; physical-interface probe must be blocked.
+///   1. Connected: exit check must say Mullvad; physical-interface probe must not report a leak.
 ///   2. The extension cancels its own tunnel (simulated provider failure).
-///      Exit check must get no answer; physical probe must be blocked. An answer = fail-open.
+///      Exit check must get no answer; physical probe must not report a leak. An answer = fail-open.
+///      With the tunnel down the probe has no control path, so it reports `unknown` (D-022) and the
+///      exit check, not the probe, is what proves nothing leaves.
 ///   3. Reconnect. Then the user-initiated Disconnect is tested the same way, and it reconnects again.
 ///   4. If reconnecting fails twice, the VPN configuration is removed, which always restores the
 ///      normal connection.
@@ -296,10 +298,14 @@ final class FailClosedSelfTest {
         case (.afterDisconnect, .mullvadExit): exitLine = "RESULT still on Mullvad: the tunnel came back by itself"
         default: exitLine = "FAIL exit check: \(exit)"
         }
-        let probeLine = leak == .blockedAsExpected ? "PASS nothing left over the physical interface directly"
-            : leak == .reachedNetwork
-                ? (expectation == .afterDisconnect ? "RESULT the physical interface reaches the internet directly after Disconnect" : "FAIL a request bound to the physical interface exited outside Mullvad (leak)")
-                : "UNKNOWN physical-interface probe inconclusive"
+        let probeLine: String
+        switch (expectation, leak) {
+        case (_, .blockedAsExpected): probeLine = "PASS nothing left over the physical interface directly"
+        case (.afterDisconnect, .reachedNetwork): probeLine = "RESULT the physical interface reaches the internet directly after Disconnect"
+        case (_, .reachedNetwork): probeLine = "FAIL a request bound to the physical interface exited outside Mullvad (leak)"
+        case (.tunnel, .unknown): probeLine = "UNKNOWN physical-interface probe inconclusive"
+        case (_, .unknown): probeLine = "RESULT physical-interface probe inconclusive: no control path while the tunnel is down, so silence proves nothing either way (D-022)"
+        }
         log("   " + exitLine)
         log("   " + probeLine)
     }
