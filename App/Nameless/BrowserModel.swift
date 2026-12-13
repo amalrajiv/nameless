@@ -284,7 +284,7 @@ final class BrowserModel {
             guard changed else { return }
             Task {
                 await guardian.invalidate(.networkPathChanged)
-                await guardian.refresh()
+                await guardian.refreshUntilHandshake()
             }
         }
         monitor.start(queue: DispatchQueue(label: "app.nameless.path-monitor"))

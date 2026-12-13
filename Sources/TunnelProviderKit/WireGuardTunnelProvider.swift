@@ -40,6 +40,7 @@ open class WireGuardTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable 
     private var startCompletion: (@Sendable ((any Error)?) -> Void)?
     private var startDeadline: Date?
     private var socketReconnects = 0
+    private var socketWatch = RelaySocketWatch()
     private var hasStoredConfiguration = false
     private var storeErrorCode: Int?
     /// Why the tunnel is in the blocking state (D-026), or nil when WireGuard is running.
@@ -113,21 +114,31 @@ open class WireGuardTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable 
     override open func stopTunnel(with reason: NEProviderStopReason, completionHandler: @escaping @Sendable () -> Void) {
         queue.async {
             self.blockingReason = nil
-            self.timer?.cancel()
-            self.timer = nil
-            self.connection?.cancel()
-            self.connection = nil
-            self.dataPlane = nil
+            self.tearDown()
             completionHandler()
         }
     }
 
+    /// Closes this session's socket and timer. macOS keeps the extension process across restarts,
+    /// so anything left open stays open next to the following session's.
+    private func tearDown() {
+        timer?.cancel()
+        timer = nil
+        connection?.cancel()
+        connection = nil
+        dataPlane = nil
+    }
+
+    deinit {
+        timer?.cancel()
+        connection?.cancel()
+    }
+
     override open func wake() {
-        // A long sleep can leave a stale session: start a fresh handshake (NET-05).
+        // Sleep can leave a stale session and a dead socket: replace both (NET-05).
         queue.async {
-            guard let dataPlane = self.dataPlane else { return }
-            dataPlane.engine.reset()
-            dataPlane.startHandshake()
+            guard self.dataPlane != nil else { return }
+            self.reopenConnection()
         }
     }
 
@@ -172,7 +183,13 @@ open class WireGuardTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable 
                 #if DEBUG
                 if let until = self.relayDroppedUntil, Date() < until { return }
                 #endif
-                self.connection?.send(content: datagram, completion: .contentProcessed { _ in })
+                // Not ready means no path yet. Drop rather than queue: the handshake restarts when
+                // the socket becomes ready, and anything queued now would be stale by then.
+                guard let connection = self.connection, connection.state == .ready else { return }
+                connection.send(content: datagram, completion: .contentProcessed { [weak self] error in
+                    guard let self, error != nil, self.connection === connection else { return }
+                    self.socketWatch.socketIsUnusable()
+                })
             },
             writeToTunnel: { [weak self] packets, families in
                 self?.packetFlow.writePackets(packets, withProtocols: families)
@@ -237,22 +254,41 @@ open class WireGuardTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable 
         connection?.cancel()
         let connection = NWConnection(to: endpoint, using: .udp)
         self.connection = connection
-        connection.stateUpdateHandler = { [weak self] state in
-            guard let self else { return }
+        socketWatch.opened(at: .now)
+        // Every handler ignores a connection that has been replaced.
+        connection.stateUpdateHandler = { [weak self, weak connection] state in
+            guard let self, let connection, self.connection === connection else { return }
             switch state {
             case .ready:
+                // A handshake started while there was no path never left: start over.
+                self.dataPlane?.engine.reset()
                 self.dataPlane?.startHandshake()
                 self.receive(on: connection)
                 self.completeStartIfPending()
             case .failed:
-                // Path changed or the socket died: reopen on the same endpoint (NET-05).
-                self.socketReconnects += 1
-                self.queue.asyncAfter(deadline: .now() + 1) { self.openConnection() }
+                self.socketWatch.socketIsUnusable()
             default:
                 break
             }
         }
+        connection.viabilityUpdateHandler = { [weak self, weak connection] viable in
+            guard let self, let connection, self.connection === connection, !viable else { return }
+            self.socketWatch.socketIsUnusable()
+        }
+        connection.betterPathUpdateHandler = { [weak self, weak connection] better in
+            guard let self, let connection, self.connection === connection, better else { return }
+            self.socketWatch.socketIsUnusable()
+        }
         connection.start(queue: queue)
+    }
+
+    /// Replaces the relay socket and drops the session (NET-05). The tunnel stays up meanwhile, so
+    /// macOS keeps capturing traffic, and the handshake age is unknown until the relay answers on
+    /// the new socket, so the app's gate cannot open on the old session.
+    private func reopenConnection() {
+        socketReconnects += 1
+        dataPlane?.engine.reset()
+        openConnection()
     }
 
     private func receive(on connection: NWConnection) {
@@ -273,6 +309,7 @@ open class WireGuardTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable 
 
     private func onTick() {
         guard let dataPlane else { return }
+        if socketWatch.shouldReopen(now: .now, handshakeAge: dataPlane.engine.handshakeAge) { reopenConnection() }
         dataPlane.tick()
         // A relay socket that is still not usable (no path to the relay yet) does not fail the
         // start either: the tunnel comes up and drops, and the socket keeps retrying (D-025, D-026).
@@ -371,6 +408,7 @@ open class WireGuardTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable 
                 #if DEBUG
                 SimulatedOutageClock(defaults: .standard).begin()
                 completionHandler?(Data("ok".utf8))
+                self.tearDown()
                 self.cancelTunnelWithError(StartError.handshakeTimedOut)
                 #else
                 completionHandler?(nil)
@@ -380,6 +418,7 @@ open class WireGuardTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable 
                 // Restart through on-demand so the start path itself meets the dead relay.
                 SimulatedOutageClock(defaults: .standard, kind: .relayUnreachable).begin()
                 completionHandler?(Data("ok".utf8))
+                self.tearDown()
                 self.cancelTunnelWithError(StartError.handshakeTimedOut)
                 #else
                 completionHandler?(nil)

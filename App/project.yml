@@ -92,8 +92,8 @@ targets:
       properties:
         CFBundleDisplayName: Nameless Tunnel
         CFBundlePackageType: $(PRODUCT_BUNDLE_PACKAGE_TYPE)
-        CFBundleShortVersionString: "0.1.5"
-        CFBundleVersion: "6"
+        CFBundleShortVersionString: "0.1.6"
+        CFBundleVersion: "7"
         LSMinimumSystemVersion: "27.0"
         NSSystemExtensionUsageDescription: Carries all of this Mac's traffic through your Mullvad WireGuard relay so Nameless never browses on your normal connection.
         NetworkExtension:
