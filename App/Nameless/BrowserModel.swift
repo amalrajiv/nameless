@@ -122,7 +122,23 @@ final class BrowserModel {
         tasks.append(Task.detached {
             await guardian.runPeriodicVerification(every: .seconds(60))
         })
+        #if DEBUG
+        openDebugAddresses()
+        #endif
     }
+
+    #if DEBUG
+    /// DEBUG only: `open -a Nameless --env NAMELESS_DEBUG_OPEN="https://a https://b"` queues these
+    /// addresses in tabs, through the normal address checks; they load once the tunnel is verified.
+    /// Used by the disk-trace audit (docs/experiments/ISO-02.md), which cannot type into the app.
+    private func openDebugAddresses() {
+        guard let list = ProcessInfo.processInfo.environment["NAMELESS_DEBUG_OPEN"] else { return }
+        for (index, address) in list.split(separator: " ").enumerated() {
+            if index > 0 || selectedTab == nil { newTab() }
+            submitAddress(String(address))
+        }
+    }
+    #endif
 
     private func apply(_ state: GuardianState) {
         guardianState = state

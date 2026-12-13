@@ -16,7 +16,7 @@ Ground rules for every experiment:
 | Q4 | `includeAllNetworks` during provider crash, replacement, boot? | **blocked** | B1, B2, B4 |
 | Q5 | Passkey entitlement for an individual developer? | **blocked** | B1; Apple request form (Account Holder of an organisation) |
 | Q6 | Does Mullvad permit third-party account/device API clients? | not run | Needs a written question to Mullvad (you) |
-| Q7 | What does a non-persistent WKWebView write to disk? | not run | Experiment target |
+| Q7 | What does a non-persistent WKWebView write to disk? | **run 13 Dec 2026**: no page data on disk (normal quit and `kill -9`); see [ISO-02](experiments/ISO-02.md) | Nameless |
 | Q8 | Can a third-party app set Lockdown / `securityRestrictionMode`, and what does it disable? | **answered: yes** ([result](experiments/Q8.md)) | — |
 | Q14 | GotaTun library usable from Swift (handshake time, rebinding)? | **answered: yes** ([result](experiments/Q14.md)); live Mullvad tunnel over IPv4 and IPv6 | — |
 | Q15 | System Extension activation on clean macOS 27? | dev Mac: pass ([result](experiments/Q15.md)); clean install not run | Clean-install half: B3 |

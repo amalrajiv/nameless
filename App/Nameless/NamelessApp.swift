@@ -7,8 +7,11 @@ struct NamelessApp: App {
     @State private var model = BrowserModel.makeProduction()
 
     init() {
-        // ISO-02: no saved window state. In-memory default only; nothing is written.
+        // ISO-02: no saved window state. In-memory default only; nothing is written. (Storing it
+        // instead made no difference in the disk-trace audit, docs/experiments/ISO-02.md.)
         UserDefaults.standard.register(defaults: ["ApplePersistenceIgnoreState": true])
+        UserDefaults.standard.removeObject(forKey: "ApplePersistenceIgnoreState")
+        AppDelegate.clearOpenPanelMemory()
         SecurityLog.record(.appLaunched)
     }
 
