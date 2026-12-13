@@ -15,14 +15,14 @@ Status values:
 
 | ID | Requirement | Status | Source | Tests | Missing before "Done" |
 |---|---|---|---|---|---|
-| NET-01 | Fail-closed tunnel (`includeAllNetworks`) | **Blocked** (B1, B2) | — | — | System Extension; 50-iteration physical captures |
+| NET-01 | Fail-closed tunnel (`includeAllNetworks`) | Not started (unblocked) | WireGuard engine works in the lab ([Q14](experiments/Q14.md)) | Live: lab negative probe reached the internet directly, as expected without `includeAllNetworks` | Product extension with `includeAllNetworks` + on-demand; 50-iteration physical captures |
 | NET-02 | Tunnel verification gate | Logic built | `Sources/NetworkGuardian/*` | `GatePolicyTests`, `NetworkGuardianTests`, `GateLatchTests` | Real evidence sources (provider handshake message, pinned exit check, IPv6 check, `requiredInterface` negative probe); 500 ms suspension measured; relay-blocked test |
-| NET-03 | DNS and IPv6 confinement | Blocked (B1) | — | — | Provider `NEDNSSettings`/`NEIPv6Settings`; captures |
+| NET-03 | DNS and IPv6 confinement | **Partial: live in lab** | `TunnelNetworkPlan`, lab provider, `TunnelDataPlane` (drops IPv6 without a tunnel address) | `TunnelPolicyTests`, `TunnelDataPlaneTests`; live: resolver 100.64.0.23, IPv6 exits via Mullvad ([Q14](experiments/Q14.md)) | Product extension with `includeAllNetworks`; physical-interface capture for ports 53/853/5353 |
 | NET-04 | Exclusion flags | Logic built (read-back check only) | `Sources/TunnelController/TunnelConfigurationPolicy.swift` | `TunnelConfigurationPolicyTests` | Writing the config through `NETunnelProviderManager`; hostile-DHCP lab |
 | NET-05 | Sleep/wake/path change | Logic built (gate side) | `NetworkGuardian.invalidate`, `App/Nameless/BrowserModel.swift` (sleep, wake, `NWPathMonitor`) | `invalidateClosesGateImmediatelyAndKillsPasses`, `refreshRacingAnInvalidationIsDiscarded` | Provider rebind/`reasserting`; 50-cycle captures |
 | NET-06 | Provider crash/upgrade/boot | Blocked (B1) | — | — | Q4 |
-| NET-07 | Key custody | Blocked (B1) | — | — | Provider Keychain context; disk scan |
-| NET-10 | VPN controls and relay/config selection | Not started | — | — | Config import parser, provider messaging, UI |
+| NET-07 | Key custody | Partial | Keys never printed (`WireGuardKey` redaction); config in memory only, file read directly (D-017) | `WireGuardKeyTests`, `descriptionHasNoPrivateKey` | Extension keychain storage; disk scan for key material |
+| NET-10 | VPN controls and relay/config selection | Partial (lab) | `Sources/WireGuardConfig`, lab import/connect UI, provider status message | `WireGuardConfigParserTests`, `TunnelPolicyTests` | Product UI, multiple configs, relay switching, disconnect-stays-closed test |
 | TLS-01 | HTTPS-only top-level | Logic built; native error page built | `WebViewFactory` (`preferredHTTPSNavigationPolicy = .errorOnFailure`, re-asserted per navigation in `BrowserTabController`) | `WebViewFactoryTests.hardenedConfiguration` | Native interstitial; in-memory exceptions; badssl/sslstrip tests |
 | TLS-02 | Subresource/WebSocket upgrade | Not started | — | — | `make-https` rule list (needs Content Shield pipeline) |
 | TLS-03 | Certificate hard-fail, no legacy TLS | Logic built | `Sources/BrowserCore/TrustDecision.swift`, `BrowserTabController` | `TrustDecisionTests` | Download delegate path; badssl suite live |

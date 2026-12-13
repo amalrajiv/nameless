@@ -18,7 +18,7 @@ Ground rules for every experiment:
 | Q6 | Does Mullvad permit third-party account/device API clients? | not run | Needs a written question to Mullvad (you) |
 | Q7 | What does a non-persistent WKWebView write to disk? | not run | Experiment target |
 | Q8 | Can a third-party app set Lockdown / `securityRestrictionMode`, and what does it disable? | **answered: yes** ([result](experiments/Q8.md)) | — |
-| Q14 | GotaTun library usable from Swift (handshake time, rebinding)? | not run | None for the build half; B1 for the in-extension half |
+| Q14 | GotaTun library usable from Swift (handshake time, rebinding)? | **answered: yes** ([result](experiments/Q14.md)); live Mullvad tunnel over IPv4 and IPv6 | — |
 | Q15 | System Extension activation on clean macOS 27? | dev Mac: pass ([result](experiments/Q15.md)); clean install not run | Clean-install half: B3 |
 | Q16 | Do packet-tunnel extensions run in macOS VMs? | **blocked** | B1, B2 |
 

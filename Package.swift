@@ -20,6 +20,8 @@ let package = Package(
         .library(name: "PermissionPolicy", targets: ["PermissionPolicy"]),
         .library(name: "DownloadProtection", targets: ["DownloadProtection"]),
         .library(name: "BrowserCore", targets: ["BrowserCore"]),
+        .library(name: "WireGuardConfig", targets: ["WireGuardConfig"]),
+        .library(name: "WireGuardEngine", targets: ["WireGuardEngine"]),
         // TEST DOUBLES. Only test targets and the DEBUG offline harness may link this;
         // scripts/check-no-test-doubles.sh fails if the Nameless app does.
         .library(name: "GuardianTestSupport", targets: ["GuardianTestSupport"]),
@@ -31,6 +33,12 @@ let package = Package(
         .target(name: "SessionIsolation", dependencies: ["NetworkGuardian", "Diagnostics"], swiftSettings: strictSettings),
         .target(name: "PermissionPolicy", swiftSettings: strictSettings),
         .target(name: "DownloadProtection", swiftSettings: strictSettings),
+        // Parses and vets imported WireGuard configs (NET-07, NET-10). Shared by app and extension.
+        .target(name: "WireGuardConfig", swiftSettings: strictSettings),
+        // GotaTun 0.11.0 WireGuard state machine via the Rust C-ABI bridge in Engine/nameless-wg-ffi.
+        // Build it first with scripts/build-engine.sh.
+        .binaryTarget(name: "NamelessWGFFI", path: "Engine/build/NamelessWGFFI.xcframework"),
+        .target(name: "WireGuardEngine", dependencies: ["NamelessWGFFI", "WireGuardConfig"], swiftSettings: strictSettings),
         .target(
             name: "BrowserCore",
             dependencies: ["NetworkGuardian", "SessionIsolation", "PermissionPolicy", "DownloadProtection", "Diagnostics"],
@@ -45,6 +53,8 @@ let package = Package(
         .testTarget(name: "SessionIsolationTests", dependencies: ["SessionIsolation", "NetworkGuardian", "GuardianTestSupport"]),
         .testTarget(name: "PermissionPolicyTests", dependencies: ["PermissionPolicy"]),
         .testTarget(name: "DownloadProtectionTests", dependencies: ["DownloadProtection"]),
+        .testTarget(name: "WireGuardConfigTests", dependencies: ["WireGuardConfig"]),
+        .testTarget(name: "WireGuardEngineTests", dependencies: ["WireGuardEngine", "WireGuardConfig"]),
         .testTarget(name: "BrowserCoreTests", dependencies: ["BrowserCore", "NetworkGuardian", "SessionIsolation", "GuardianTestSupport"]),
     ]
 )

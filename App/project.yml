@@ -76,13 +76,15 @@ targets:
       - target: TunnelLabExtension
         embed: true
         codeSign: true
+      - package: NamelessKit
+        product: WireGuardConfig
     info:
       path: TunnelLab/Info.plist
       properties:
         CFBundleDisplayName: Nameless Tunnel Lab
         CFBundlePackageType: $(PRODUCT_BUNDLE_PACKAGE_TYPE)
-        CFBundleShortVersionString: "0.0.1"
-        CFBundleVersion: "1"
+        CFBundleShortVersionString: "0.0.3"
+        CFBundleVersion: "3"
         LSMinimumSystemVersion: "27.0"
         NSQuitAlwaysKeepsWindows: false
     entitlements:
@@ -90,6 +92,8 @@ targets:
       properties:
         com.apple.security.app-sandbox: true
         com.apple.security.network.client: true
+        # Read the one .conf file the user picks in the open panel.
+        com.apple.security.files.user-selected.read-only: true
         com.apple.developer.system-extension.install: true
         com.apple.developer.networking.networkextension: [packet-tunnel-provider]
         com.apple.security.application-groups: [$(TeamIdentifierPrefix)app.nameless.TunnelLab]
@@ -104,13 +108,18 @@ targets:
     platform: macOS
     sources:
       - path: TunnelLabExtension
+    dependencies:
+      - package: NamelessKit
+        product: WireGuardConfig
+      - package: NamelessKit
+        product: WireGuardEngine
     info:
       path: TunnelLabExtension/Info.plist
       properties:
         CFBundleDisplayName: Nameless Tunnel Lab Provider
         CFBundlePackageType: $(PRODUCT_BUNDLE_PACKAGE_TYPE)
-        CFBundleShortVersionString: "0.0.1"
-        CFBundleVersion: "1"
+        CFBundleShortVersionString: "0.0.3"
+        CFBundleVersion: "3"
         LSMinimumSystemVersion: "27.0"
         NSSystemExtensionUsageDescription: Hello-world packet tunnel used to test System Extension activation for Nameless.
         NetworkExtension:

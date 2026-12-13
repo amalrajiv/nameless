@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// THROWAWAY SPIKE (docs/EXPERIMENTS.md Q15). A tiny app that activates the hello-world packet-tunnel
 /// System Extension and drives its VPN configuration. Not part of the Nameless product.
@@ -9,7 +10,7 @@ struct TunnelLabApp: App {
     var body: some Scene {
         Window("Nameless Tunnel Lab", id: "lab") {
             TunnelLabView(lab: lab)
-                .frame(minWidth: 560, minHeight: 520)
+                .frame(minWidth: 620, minHeight: 760)
                 .task { await lab.refresh() }
         }
         .restorationBehavior(.disabled)
@@ -49,6 +50,10 @@ struct TunnelLabView: View {
                 Button("Refresh") { Task { await lab.refresh() } }
             }
 
+            Divider()
+            WireGuardSection(lab: lab)
+            Divider()
+
             Text("Event log").font(.headline)
             ScrollView {
                 Text(lab.events.joined(separator: "\n"))
@@ -60,5 +65,58 @@ struct TunnelLabView: View {
             .background(.quaternary.opacity(0.4), in: .rect(cornerRadius: 6))
         }
         .padding(20)
+    }
+}
+
+/// Paste a Mullvad WireGuard configuration. The text box is cleared on import; the configuration
+/// stays in memory only until you quit the lab or press Forget.
+struct WireGuardSection: View {
+    @Bindable var lab: TunnelLab
+    @State private var pasted = ""
+    @State private var choosingFile = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("WireGuard (Mullvad)").font(.headline)
+            Text("Choose the .conf file downloaded from mullvad.net → Account → WireGuard configuration (Generate key, pick a server, Download file). Choosing the file keeps the private key off the clipboard. It is checked, kept in memory only, and never saved. While connected, all of this Mac's traffic goes through the relay; if the tunnel fails, macOS falls back to your normal connection (the lab does not enforce fail-closed).")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if lab.hasImportedConfig {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(lab.importedSummary, id: \.self) { Text($0).font(.callout.monospaced()) }
+                }
+                HStack {
+                    Button("Connect over WireGuard") { Task { await lab.connectWireGuard() } }
+                    Button("Disconnect") { lab.disconnect() }
+                    Button("Forget configuration") { lab.forgetConfig() }
+                }
+            } else {
+                TextEditor(text: $pasted)
+                    .font(.caption.monospaced())
+                    .frame(height: 110)
+                    .autocorrectionDisabled()
+                    .overlay(alignment: .topLeading) {
+                        if pasted.isEmpty {
+                            Text("[Interface]\nPrivateKey = …").font(.caption.monospaced()).foregroundStyle(.tertiary).padding(6)
+                        }
+                    }
+                HStack(alignment: .top) {
+                    Button("Choose .conf file…") { choosingFile = true }
+                    Button("Import pasted text") {
+                        lab.importConfig(pasted)
+                        pasted = "" // never leave the key sitting in the text box
+                    }
+                    .disabled(pasted.isEmpty)
+                    VStack(alignment: .leading) {
+                        ForEach(lab.importProblems, id: \.self) {
+                            Text($0).foregroundStyle(.red).font(.callout).fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+            }
+        }
+        .fileImporter(isPresented: $choosingFile, allowedContentTypes: [.data, .plainText], allowsMultipleSelection: false) { result in
+            guard case .success(let urls) = result, let url = urls.first else { return }
+            lab.importConfigFile(at: url)
+        }
     }
 }

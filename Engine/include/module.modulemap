@@ -1,0 +1,4 @@
+module NamelessWGFFI {
+    header "nameless_wg_ffi.h"
+    export *
+}

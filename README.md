@@ -8,9 +8,10 @@ Nameless does not claim anonymity, untraceability or protection from a compromis
 
 ## Build and test
 
-Requires macOS 27, Xcode 27 and [XcodeGen](https://github.com/yonaskolb/XcodeGen).
+Requires macOS 27, Xcode 27, [XcodeGen](https://github.com/yonaskolb/XcodeGen) and Rust (`rustup`, stable).
 
 ```bash
+scripts/build-engine.sh                                      # build the GotaTun WireGuard bridge (Rust) first
 swift test                                                   # unit tests for every module
 scripts/build-app.sh                                         # generate the Xcode project and build (ad-hoc signed)
 scripts/check-entitlements.sh build/Build/Products/Debug/Nameless.app

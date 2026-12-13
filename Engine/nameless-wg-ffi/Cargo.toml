@@ -1,0 +1,25 @@
+[package]
+name = "nameless-wg-ffi"
+version = "0.1.0"
+edition = "2024"
+license = "MPL-2.0"
+publish = false
+description = "C-ABI bridge from the Nameless packet-tunnel provider to GotaTun's WireGuard state machine"
+
+[lib]
+crate-type = ["staticlib"]
+
+[dependencies]
+# Pinned exactly (APP-07). These crates ship with GotaTun 0.11.0 (MPL-2.0). Crypto backend: ring.
+gotatun-noise = { version = "=0.1.0", default-features = false, features = ["ring"] }
+gotatun-packet = "=0.1.0"
+gotatun-crypto = { version = "=0.1.0", default-features = false, features = ["ring"] }
+bytes = "1.11.1"
+
+[profile.release]
+panic = "abort"
+lto = true
+codegen-units = 1
+
+[profile.dev]
+panic = "abort"

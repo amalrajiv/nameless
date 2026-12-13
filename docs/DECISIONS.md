@@ -44,3 +44,12 @@ Non-ASCII hosts are shown in punycode; hosts that are not printable ASCII after 
 
 ## D-014 New windows open in the same tab
 No `window.open` or `target=_blank` window is ever created (PD-05). A user-clicked `target=_blank` link loads in the current tab through the normal policy. Script-opened windows get `null`.
+
+## D-015 WireGuard engine: GotaTun state machine, Swift owns I/O
+GotaTun (spec §8.10 first choice) is used through its `gotatun-noise` crate only: a Rust C-ABI bridge (`Engine/nameless-wg-ffi`) exposes encrypt/decrypt/timers, and the Swift extension owns the UDP socket (`NWConnection`) and `NEPacketFlow`. This keeps GotaTun's own device, tun and socket code out of the extension and avoids the socket-binding issues of spec §8.4. Crypto backend `ring` (no CMake/NASM needed). Answers Q14 (docs/experiments/Q14.md).
+
+## D-016 IPv6 interface prefix clamped to /120
+macOS installs no IPv6 routes for a /128 tunnel address. The address is kept; its interface prefix is clamped to /120 and `::/0` plus a route to the tunnel address are added (as wireguard-apple does). Found in the first live test.
+
+## D-017 Imported configurations are held in memory only (for now)
+Until the extension's own keychain storage is built and verified (NET-07), the configuration, including the private key, lives only in memory and is passed to the extension in the start options. Nothing is written to disk, UserDefaults or the VPN preferences. The import UI reads the user-chosen `.conf` file directly so the key never passes through the clipboard. Cost: re-import after each launch, and no on-demand reconnect.

@@ -11,6 +11,7 @@ Checked on the development Mac on 2 December 2026; updated 9 December 2026.
 | Code-signing identities | Two "Apple Development" certificates for the same person; one is **revoked** | No "Developer ID Application" certificate |
 | Provisioning profiles | None in `~/Library/Developer/Xcode/UserData/Provisioning Profiles` | |
 | XcodeGen | Installed (Homebrew) | Used to generate the Xcode project |
+| Rust | 1.100.1 stable via Homebrew `rustup` (keg-only: `/opt/homebrew/opt/rustup/bin`) | Builds the GotaTun bridge (`scripts/build-engine.sh`) |
 
 ## Hard blockers (cannot be worked around in code)
 
@@ -20,7 +21,7 @@ Checked on the development Mac on 2 December 2026; updated 9 December 2026.
 | B2 | **Development half resolved 9 Dec 2026:** this Mac is registered and the TunnelLab App IDs have `packet-tunnel-provider` and System Extension install, via Xcode automatic provisioning. Developer ID (`-systemextension`) values still pending. Was: Network Extension capability `packet-tunnel-provider` (development) and `packet-tunnel-provider-systemextension` (Developer ID) on the App ID, plus `com.apple.developer.system-extension.install` on the app | NamelessTunnelExtension | You, in the developer portal, after B1 |
 | B3 | Developer ID Application certificate and notarisation credentials | Distributing a System Extension outside your own registered Mac (APP-01, Q15) | You, after B1. For personal use, an Apple Development build on your own registered Mac is enough (spec §8.3, DTS forum 820254) |
 | B4 | A WireGuard endpoint you control, for the packet-tunnel spike before using Mullvad | Q4, Q14, NET-01 fault tests | You: a small VPS running WireGuard, or a second Mac |
-| B5 | A Mullvad account and a generated WireGuard configuration | NET-07/NET-10 import flow | You |
+| B5 | **Resolved 13 Dec 2026:** Mullvad account; configuration generated and imported in the lab. Was: a Mullvad account and a generated WireGuard configuration | NET-07/NET-10 import flow | You |
 | B6 | Approval prompts: System Extension approval in System Settings → General → Login Items & Extensions, and VPN configuration approval | First run of the extension | You, at the Mac (Claude cannot approve these) |
 | B7 | Revoked Apple Development certificate (SHA-1 `C235EF49…`, expires 27 Sep 2027) in the keychain | Avoiding signing with the wrong identity | You: remove the revoked one in Keychain Access |
 

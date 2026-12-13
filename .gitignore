@@ -15,3 +15,7 @@ App/Nameless.xcodeproj/
 
 # Local signing settings (your Team ID)
 App/Local.xcconfig
+
+# Rust build output and the packaged engine (built by scripts/build-engine.sh)
+Engine/nameless-wg-ffi/target/
+Engine/build/
