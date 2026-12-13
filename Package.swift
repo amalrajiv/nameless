@@ -20,6 +20,7 @@ let package = Package(
         .library(name: "PermissionPolicy", targets: ["PermissionPolicy"]),
         .library(name: "DownloadProtection", targets: ["DownloadProtection"]),
         .library(name: "BrowserCore", targets: ["BrowserCore"]),
+        .library(name: "ContentShield", targets: ["ContentShield"]),
         .library(name: "WireGuardConfig", targets: ["WireGuardConfig"]),
         .library(name: "WireGuardEngine", targets: ["WireGuardEngine"]),
         .library(name: "TunnelProviderKit", targets: ["TunnelProviderKit"]),
@@ -34,6 +35,8 @@ let package = Package(
         .target(name: "SessionIsolation", dependencies: ["NetworkGuardian", "Diagnostics"], swiftSettings: strictSettings),
         .target(name: "PermissionPolicy", swiftSettings: strictSettings),
         .target(name: "DownloadProtection", swiftSettings: strictSettings),
+        // Built-in WebKit content rules (TLS-02, ISO-04, CS-03) and their compile pipeline.
+        .target(name: "ContentShield", swiftSettings: strictSettings),
         // Parses and vets imported WireGuard configs (NET-07, NET-10). Shared by app and extension.
         .target(name: "WireGuardConfig", swiftSettings: strictSettings),
         // GotaTun 0.11.0 WireGuard state machine via the Rust C-ABI bridge in Engine/nameless-wg-ffi.
@@ -44,7 +47,7 @@ let package = Package(
         .target(name: "TunnelProviderKit", dependencies: ["WireGuardConfig", "WireGuardEngine"], swiftSettings: strictSettings),
         .target(
             name: "BrowserCore",
-            dependencies: ["NetworkGuardian", "SessionIsolation", "PermissionPolicy", "DownloadProtection", "Diagnostics"],
+            dependencies: ["NetworkGuardian", "SessionIsolation", "PermissionPolicy", "DownloadProtection", "Diagnostics", "ContentShield"],
             swiftSettings: strictSettings
         ),
 
@@ -57,6 +60,7 @@ let package = Package(
         .testTarget(name: "PermissionPolicyTests", dependencies: ["PermissionPolicy"]),
         .testTarget(name: "DownloadProtectionTests", dependencies: ["DownloadProtection"]),
         .testTarget(name: "WireGuardConfigTests", dependencies: ["WireGuardConfig"]),
+        .testTarget(name: "ContentShieldTests", dependencies: ["ContentShield"]),
         .testTarget(name: "WireGuardEngineTests", dependencies: ["WireGuardEngine", "WireGuardConfig"]),
         .testTarget(name: "TunnelProviderKitTests", dependencies: ["TunnelProviderKit", "WireGuardConfig"]),
         .testTarget(name: "BrowserCoreTests", dependencies: ["BrowserCore", "NetworkGuardian", "SessionIsolation", "GuardianTestSupport"]),

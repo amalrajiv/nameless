@@ -27,11 +27,15 @@ struct NamelessHarnessApp: App {
             scope: .offlineHarness(scheme: HarnessSchemeHandler.scheme),
             schemeHandlers: [HarnessSchemeHandler.scheme: HarnessSchemeHandler()],
             prepareStore: { store in
-                store.proxyConfigurations = [
-                    ProxyConfiguration(socksv5Proxy: .hostPort(host: "127.0.0.1", port: 9)),
-                ]
+                var proxy = ProxyConfiguration(socksv5Proxy: .hostPort(host: "127.0.0.1", port: 9))
+                // Loopback skips the dead proxy so the local-network rule test (CS-03) measures the
+                // content rules, not the proxy. Only this Mac is reachable this way.
+                proxy.excludedDomains = ["127.0.0.1", "localhost"]
+                store.proxyConfigurations = [proxy]
             },
-            homeURL: URL(string: "\(HarnessSchemeHandler.scheme)://test/index.html")
+            homeURL: URL(string: "\(HarnessSchemeHandler.scheme)://test/index.html"),
+            // Control runs only: `open -a NamelessHarness --env NAMELESS_HARNESS_NO_RULES=1`.
+            disableContentRules: ProcessInfo.processInfo.environment["NAMELESS_HARNESS_NO_RULES"] == "1"
         )
     )
 
@@ -39,7 +43,9 @@ struct NamelessHarnessApp: App {
         Window("Nameless Offline Harness", id: "harness") {
             BrowserWindow(
                 model: model,
-                harnessBanner: "OFFLINE TEST HARNESS: fake tunnel, no network access. Not a real Nameless session."
+                harnessBanner: ProcessInfo.processInfo.environment["NAMELESS_HARNESS_NO_RULES"] == "1"
+                    ? "OFFLINE TEST HARNESS — CONTENT RULES OFF (control run). Fake tunnel."
+                    : "OFFLINE TEST HARNESS: fake tunnel, no network access. Not a real Nameless session."
             )
             .frame(minWidth: 820, minHeight: 600)
             .task { await model.start() }

@@ -55,6 +55,7 @@ public final class BrowserTabController: NSObject {
     public init(
         capsule: Capsule,
         latch: GateLatch,
+        ruleLists: [WKContentRuleList],
         scope: NavigationScope = .production,
         schemeHandlers: [String: any WKURLSchemeHandler] = [:],
         prepareStore: ((WKWebsiteDataStore) -> Void)? = nil
@@ -62,7 +63,7 @@ public final class BrowserTabController: NSObject {
         self.capsule = capsule
         self.latch = latch
         self.scope = scope
-        self.webView = try WebViewFactory.makeWebView(for: capsule, schemeHandlers: schemeHandlers, prepareStore: prepareStore)
+        self.webView = try WebViewFactory.makeWebView(for: capsule, ruleLists: ruleLists, schemeHandlers: schemeHandlers, prepareStore: prepareStore)
         super.init()
         webView.navigationDelegate = self
         webView.uiDelegate = self

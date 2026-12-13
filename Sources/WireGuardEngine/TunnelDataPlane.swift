@@ -21,6 +21,9 @@ public final class TunnelDataPlane {
         public var droppedIPv6 = 0
         public var droppedLocalDestination = 0
         public var droppedMalformed = 0
+        /// New TCP connections (SYN without ACK) to port 80 leaving through the tunnel: cleartext
+        /// HTTP from anything on this Mac. A test oracle for TLS-01/TLS-02; counts, never contents.
+        public var cleartextHTTPConnections = 0
         public init() {}
     }
 
@@ -61,7 +64,8 @@ public final class TunnelDataPlane {
                 counters.droppedIPv6 += 1
             case let info? where destinationFilter.blocks(info.destination):
                 counters.droppedLocalDestination += 1
-            default:
+            case let info?:
+                if info.isTCPSYN(toPort: 80, in: packet) { counters.cleartextHTTPConnections += 1 }
                 perform(engine.outgoing(packet))
             }
         }
@@ -111,6 +115,18 @@ struct IPPacketInfo {
     let version: Int
     let destination: IPAddress
     let totalLength: Int?
+    /// Offset of the transport header and its protocol number (IPv6 extension headers not followed).
+    let transportOffset: Int
+    let transportProtocol: UInt8
+
+    /// A TCP segment opening a connection (SYN set, ACK clear) to `port`.
+    func isTCPSYN(toPort port: UInt16, in packet: Data) -> Bool {
+        guard transportProtocol == 6, packet.count >= transportOffset + 14 else { return false }
+        let base = packet.startIndex + transportOffset
+        let destinationPort = UInt16(packet[base + 2]) << 8 | UInt16(packet[base + 3])
+        let flags = packet[base + 13]
+        return destinationPort == port && flags & 0x02 != 0 && flags & 0x10 == 0
+    }
 
     init?(_ packet: Data) {
         guard let first = packet.first else { return nil }
@@ -121,11 +137,15 @@ struct IPPacketInfo {
             version = 4
             destination = IPAddress(family: .ipv4, bytes: Array(bytes[16..<20]))
             totalLength = Int(bytes[2]) << 8 | Int(bytes[3])
+            transportOffset = Int(bytes[0] & 0x0F) * 4
+            transportProtocol = bytes[9]
         case 6:
             guard bytes.count >= 40 else { return nil }
             version = 6
             destination = IPAddress(family: .ipv6, bytes: Array(bytes[24..<40]))
             totalLength = 40 + (Int(bytes[4]) << 8 | Int(bytes[5]))
+            transportOffset = 40
+            transportProtocol = bytes[6]
         default:
             return nil
         }

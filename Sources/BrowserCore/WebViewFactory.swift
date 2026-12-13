@@ -5,11 +5,11 @@ import Diagnostics
 /// The only place in Nameless that creates a `WKWebView` (NET-02, ISO-01, ISO-03).
 @MainActor
 public enum WebViewFactory {
-    /// Hardened configuration for a capsule's store. Content rule lists (TLS-02, ISO-04, CS-01, CS-03)
-    /// are added here once the Content Shield pipeline exists; until then the web view is never
-    /// created in production because the gate cannot open.
+    /// Hardened configuration for a capsule's store, with the compiled content rule lists
+    /// (`ContentShield`). Callers must pass the lists: there is no way to make a web view without them.
     public static func makeConfiguration(
         store: WKWebsiteDataStore,
+        ruleLists: [WKContentRuleList],
         schemeHandlers: [String: any WKURLSchemeHandler] = [:]
     ) -> WKWebViewConfiguration {
         let configuration = WKWebViewConfiguration()
@@ -40,7 +40,10 @@ public enum WebViewFactory {
 
         // APP-02: no script-message handlers are registered. Any future handler must live in an
         // isolated content world and validate every message as attacker-controlled input.
-        configuration.userContentController = WKUserContentController()
+        let contentController = WKUserContentController()
+        // TLS-02, ISO-04, CS-03: compiled content rules, installed before the web view exists.
+        for list in ruleLists { contentController.add(list) }
+        configuration.userContentController = contentController
         return configuration
     }
 
@@ -54,6 +57,7 @@ public enum WebViewFactory {
     ///   set a proxy (which must never change on a live store, TOR-02). Production passes `nil`.
     public static func makeWebView(
         for capsule: Capsule,
+        ruleLists: [WKContentRuleList],
         schemeHandlers: [String: any WKURLSchemeHandler] = [:],
         prepareStore: ((WKWebsiteDataStore) -> Void)? = nil
     ) throws -> WKWebView {
@@ -65,7 +69,7 @@ public enum WebViewFactory {
             throw FactoryError.gateClosed
         }
         prepareStore?(store)
-        return makeWebView(configuration: makeConfiguration(store: store, schemeHandlers: schemeHandlers))
+        return makeWebView(configuration: makeConfiguration(store: store, ruleLists: ruleLists, schemeHandlers: schemeHandlers))
     }
 
     /// For popups: WebKit supplies a configuration that shares the opener's process and store

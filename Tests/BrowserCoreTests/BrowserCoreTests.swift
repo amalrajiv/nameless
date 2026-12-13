@@ -202,21 +202,21 @@ struct WebViewFactoryTests {
     @Test func refusesToCreateWebViewWhileGateClosed() {
         let registry = CapsuleRegistry(latch: GateLatch())
         let capsule = registry.makeCapsule()
-        #expect(throws: WebViewFactory.FactoryError.gateClosed) { try WebViewFactory.makeWebView(for: capsule) }
+        #expect(throws: WebViewFactory.FactoryError.gateClosed) { try WebViewFactory.makeWebView(for: capsule, ruleLists: []) }
         #expect(capsule.dataStore == nil)
     }
 
     @Test func tabControllerRefusedWhileGateClosed() {
         let latch = GateLatch()
         let capsule = CapsuleRegistry(latch: latch).makeCapsule()
-        #expect(throws: WebViewFactory.FactoryError.self) { try BrowserTabController(capsule: capsule, latch: latch) }
+        #expect(throws: WebViewFactory.FactoryError.self) { try BrowserTabController(capsule: capsule, latch: latch, ruleLists: []) }
     }
 
     @Test func hardenedConfiguration() async throws {
         let guardian = NetworkGuardian.withFake(FakeTunnel())
         await guardian.refresh()
         let capsule = CapsuleRegistry(latch: guardian.latch).makeCapsule()
-        let webView = try WebViewFactory.makeWebView(for: capsule)
+        let webView = try WebViewFactory.makeWebView(for: capsule, ruleLists: [])
         let config = webView.configuration
 
         #expect(config.websiteDataStore.isPersistent == false)
@@ -236,7 +236,7 @@ struct WebViewFactoryTests {
         let guardian = NetworkGuardian.withFake(FakeTunnel())
         await guardian.refresh()
         let registry = CapsuleRegistry(latch: guardian.latch)
-        let tab = try BrowserTabController(capsule: registry.makeCapsule(), latch: guardian.latch)
+        let tab = try BrowserTabController(capsule: registry.makeCapsule(), latch: guardian.latch, ruleLists: [])
 
         await guardian.invalidate(.systemWillSleep)
         #expect(tab.load(URL(string: "https://example.com")!) == .block(.gateClosed))

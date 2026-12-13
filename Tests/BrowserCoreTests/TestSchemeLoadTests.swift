@@ -25,7 +25,7 @@ struct TestSchemeLoadTests {
         await guardian.refresh()
         let capsule = CapsuleRegistry(latch: guardian.latch).makeCapsule()
         let tab = try BrowserTabController(
-            capsule: capsule, latch: guardian.latch,
+            capsule: capsule, latch: guardian.latch, ruleLists: [],
             scope: .offlineHarness(scheme: StringSchemeHandler.scheme),
             schemeHandlers: [StringSchemeHandler.scheme: StringSchemeHandler()]
         )

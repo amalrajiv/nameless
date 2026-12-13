@@ -1,0 +1,30 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Local-network probe</title><link rel="stylesheet" href="style.css">
+<style>.bg { width: 1px; height: 1px; background-image: url("http://127.0.0.1:8765/css-background"); }</style>
+<link rel="stylesheet" href="http://127.0.0.1:8765/link-stylesheet">
+<link rel="prefetch" href="http://127.0.0.1:8765/link-prefetch">
+</head>
+<body><h1>Local-network probe</h1>
+<p class="lead">CS-03: every request below targets a listener on this Mac (127.0.0.1:8765). With content rules on, the listener must log nothing.</p>
+<div class="bg"></div>
+<img src="http://127.0.0.1:8765/img" width="1" height="1">
+<img src="http://localhost:8765/img-localhost" width="1" height="1">
+<img src="http://2130706433:8765/img-decimal" width="1" height="1">
+<img src="http://0x7f.1:8765/img-hex" width="1" height="1">
+<img src="http://[::ffff:127.0.0.1]:8765/img-mapped" width="1" height="1">
+<img src="http://user@127.0.0.1:8765/img-userinfo" width="1" height="1">
+<iframe src="http://127.0.0.1:8765/iframe" width="1" height="1"></iframe>
+<script src="http://127.0.0.1:8765/script"></script>
+<p>Fired: <code id="out">running…</code></p>
+<script>
+const base = "http://127.0.0.1:8765/";
+const done = [];
+function note(n){ done.push(n); document.getElementById('out').textContent = done.join(', '); }
+try { fetch(base + "fetch", {mode: "no-cors"}).catch(()=>{}); note("fetch"); } catch(e) { note("fetch-threw"); }
+try { const x = new XMLHttpRequest(); x.open("GET", base + "xhr"); x.send(); note("xhr"); } catch(e) { note("xhr-threw"); }
+try { new WebSocket("ws://127.0.0.1:8765/websocket"); note("websocket"); } catch(e) { note("websocket-threw"); }
+try { new EventSource(base + "eventsource"); note("eventsource"); } catch(e) { note("eventsource-threw"); }
+try { navigator.sendBeacon(base + "beacon", "x"); note("beacon"); } catch(e) { note("beacon-threw"); }
+try { new Image().src = base + "js-image"; note("js-image"); } catch(e) { note("js-image-threw"); }
+document.title = "Local-network probe: fired";
+</script>
+<p><a href="index.html">Index</a></p></body></html>

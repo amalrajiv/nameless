@@ -64,7 +64,8 @@ struct BrowserWindow: View {
 
     /// The selected tab's controller, only while browsing is allowed.
     private var activeController: BrowserTabController? {
-        guard model.isProtected, let controller = model.selectedTab?.controller, !controller.isSuspended else { return nil }
+        guard model.isProtected, !model.contentShieldFailed,
+              let controller = model.selectedTab?.controller, !controller.isSuspended else { return nil }
         return controller
     }
 
@@ -77,7 +78,13 @@ struct BrowserWindow: View {
                 }
             }
         } else {
-            GateBlockedView(state: model.guardianState, feedback: model.addressFeedback, tunnelSetup: model.tunnelSetup)
+            GateBlockedView(
+                state: model.guardianState,
+                feedback: model.contentShieldFailed
+                    ? "Nameless's content rules failed to load, so no page can be opened. Quit and reopen Nameless."
+                    : model.addressFeedback,
+                tunnelSetup: model.tunnelSetup
+            )
         }
     }
 

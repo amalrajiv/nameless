@@ -38,11 +38,14 @@ public struct TunnelStatusReport: Codable, Sendable, Hashable {
     public var hasStoredConfiguration: Bool
     /// Keychain status code from the last store operation that failed, if any.
     public var storeErrorCode: Int?
+    /// New cleartext HTTP (TCP port 80) connections seen leaving through the tunnel. Optional so an
+    /// app and an extension from adjacent versions still understand each other.
+    public var cleartextHTTPConnections: Int?
 
     public init(handshakeAgeMs: Int?, packetsFromTunnel: Int, packetsToTunnel: Int, datagramsSent: Int,
                 datagramsReceived: Int, droppedIPv6: Int, droppedLocalDestination: Int, droppedMalformed: Int,
                 rejectedByEngine: Int, socketReconnects: Int, relayEndpoint: String?,
-                hasStoredConfiguration: Bool = false, storeErrorCode: Int? = nil) {
+                hasStoredConfiguration: Bool = false, storeErrorCode: Int? = nil, cleartextHTTPConnections: Int? = nil) {
         self.handshakeAgeMs = handshakeAgeMs
         self.packetsFromTunnel = packetsFromTunnel
         self.packetsToTunnel = packetsToTunnel
@@ -56,6 +59,7 @@ public struct TunnelStatusReport: Codable, Sendable, Hashable {
         self.relayEndpoint = relayEndpoint
         self.hasStoredConfiguration = hasStoredConfiguration
         self.storeErrorCode = storeErrorCode
+        self.cleartextHTTPConnections = cleartextHTTPConnections
     }
 }
 

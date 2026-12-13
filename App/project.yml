@@ -38,6 +38,8 @@ targets:
       - package: NamelessKit
         product: TunnelController
       - package: NamelessKit
+        product: ContentShield
+      - package: NamelessKit
         product: BrowserCore
       - package: NamelessKit
         product: NetworkGuardian
@@ -90,8 +92,8 @@ targets:
       properties:
         CFBundleDisplayName: Nameless Tunnel
         CFBundlePackageType: $(PRODUCT_BUNDLE_PACKAGE_TYPE)
-        CFBundleShortVersionString: "0.1.1"
-        CFBundleVersion: "2"
+        CFBundleShortVersionString: "0.1.2"
+        CFBundleVersion: "3"
         LSMinimumSystemVersion: "27.0"
         NSSystemExtensionUsageDescription: Carries all of this Mac's traffic through your Mullvad WireGuard relay so Nameless never browses on your normal connection.
         NetworkExtension:
@@ -214,6 +216,8 @@ targets:
         product: GuardianTestSupport
       - package: NamelessKit
         product: TunnelController
+      - package: NamelessKit
+        product: ContentShield
     info:
       path: Harness/Info.plist
       properties:

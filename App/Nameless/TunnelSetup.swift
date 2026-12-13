@@ -149,7 +149,7 @@ struct TunnelSetupView: View {
             }
 
             step(3, "Connect", detail: "Status: \(Self.describe(setup.connectionStatus))" + (setup.lastReport.map { report in
-                " · last handshake \(report.handshakeAgeMs.map { "\($0 / 1000) s ago" } ?? "none") · \(report.droppedLocalDestination) local-network packets blocked"
+                " · last handshake \(report.handshakeAgeMs.map { "\($0 / 1000) s ago" } ?? "none") · \(report.droppedLocalDestination) local-network packets blocked · \(report.cleartextHTTPConnections.map(String.init) ?? "–") cleartext HTTP connections"
             } ?? "")) {
                 switch setup.connectionStatus {
                 case .connected, .connecting, .reasserting:

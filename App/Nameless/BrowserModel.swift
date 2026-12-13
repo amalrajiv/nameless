@@ -4,6 +4,7 @@ import Network
 import Observation
 import os
 import BrowserCore
+import ContentShield
 import NetworkGuardian
 import SessionIsolation
 import TunnelController
@@ -17,6 +18,8 @@ struct TabEnvironment {
     var schemeHandlers: [String: any WKURLSchemeHandler] = [:]
     var prepareStore: ((WKWebsiteDataStore) -> Void)?
     var homeURL: URL?
+    /// DEBUG harness only: run without content rules, as the control for rule tests.
+    var disableContentRules = false
 
     @MainActor static var production: TabEnvironment { TabEnvironment() }
 }
@@ -61,6 +64,9 @@ final class BrowserModel {
     private let environment: TabEnvironment
     /// The VPN setup and control surface. `nil` in the offline harness.
     let tunnelSetup: TunnelSetup?
+    /// Compiled content rules. No tab is created until they are ready (fail-closed).
+    let contentShield = ContentShield()
+    private(set) var contentShieldFailed = false
     private var externalQueue = PendingURLQueue()
     private var started = false
     private var tasks: [Task<Void, Never>] = []
@@ -98,6 +104,8 @@ final class BrowserModel {
     func start() async {
         guard !started else { return }
         started = true
+        await contentShield.load()
+        contentShieldFailed = contentShield.state != .ready
         observeSystemEvents()
 
         let guardian = self.guardian
@@ -122,6 +130,9 @@ final class BrowserModel {
 
     /// Called only after the Guardian reports .protected. Each capsule re-checks the latch itself.
     private func activateWaitingTabs() {
+        // Content rules must be in place before any web view exists (ISO-01, TLS-02, CS-03).
+        guard let compiled = contentShield.ruleLists else { return }
+        let ruleLists = environment.disableContentRules ? [] : compiled
         for url in externalQueue.drain(gateOpen: guardian.latch.isOpen) {
             let tab = makeTab()
             tab.pendingURL = url
@@ -137,7 +148,7 @@ final class BrowserModel {
                     }
                 } else {
                     tab.controller = try BrowserTabController(
-                        capsule: tab.capsule, latch: guardian.latch,
+                        capsule: tab.capsule, latch: guardian.latch, ruleLists: ruleLists,
                         scope: environment.scope, schemeHandlers: environment.schemeHandlers,
                         prepareStore: environment.prepareStore
                     )

@@ -68,3 +68,15 @@ struct ProviderMessageTests {
         #expect(decoded == report)
     }
 }
+
+@Suite("Status report compatibility")
+struct StatusReportCompatibilityTests {
+    /// A report from an older extension (no newer fields) must still decode, or the Guardian would
+    /// lose the handshake age and close the gate after every app update.
+    @Test func olderReportsStillDecode() throws {
+        let old = #"{"packetsFromTunnel":1,"packetsToTunnel":2,"datagramsSent":3,"datagramsReceived":4,"droppedIPv6":0,"droppedLocalDestination":0,"droppedMalformed":0,"rejectedByEngine":0,"socketReconnects":0,"handshakeAgeMs":1200,"hasStoredConfiguration":true}"#
+        let report = try JSONDecoder().decode(TunnelStatusReport.self, from: Data(old.utf8))
+        #expect(report.handshakeAgeMs == 1200)
+        #expect(report.cleartextHTTPConnections == nil)
+    }
+}

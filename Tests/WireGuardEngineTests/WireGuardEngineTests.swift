@@ -182,3 +182,31 @@ struct TunnelDataPlaneTests {
         #expect(box.sent == [Data([0x01])])
     }
 }
+
+@Suite("Cleartext HTTP counter (TLS-01/TLS-02 oracle)")
+struct CleartextHTTPCounterTests {
+    func tcp(to port: UInt16, flags: UInt8) -> Data {
+        var p = [UInt8](repeating: 0, count: 40)
+        p[0] = 0x45; p[3] = 40; p[8] = 64; p[9] = 6
+        p[16...19] = [93, 184, 215, 14]
+        p[22] = UInt8(port >> 8); p[23] = UInt8(port & 0xFF)
+        p[33] = flags
+        return Data(p)
+    }
+
+    func plane() throws -> (TunnelDataPlane, FakeEngine) {
+        let engine = FakeEngine()
+        let plane = TunnelDataPlane(engine: engine, plan: try TunnelDataPlaneTests().plan(), sendToRelay: { _ in }, writeToTunnel: { _, _ in })
+        return (plane, engine)
+    }
+
+    @Test func countsOnlyNewConnectionsToPort80() throws {
+        let (plane, engine) = try plane()
+        plane.handleTunnelPackets([tcp(to: 80, flags: 0x02)])        // SYN to 80: counted
+        plane.handleTunnelPackets([tcp(to: 80, flags: 0x12)])        // SYN-ACK: not an opening
+        plane.handleTunnelPackets([tcp(to: 80, flags: 0x10)])        // data/ACK: not counted
+        plane.handleTunnelPackets([tcp(to: 443, flags: 0x02)])       // HTTPS: not counted
+        #expect(plane.counters.cleartextHTTPConnections == 1)
+        #expect(engine.outgoingPackets.count == 4, "counting never blocks traffic")
+    }
+}

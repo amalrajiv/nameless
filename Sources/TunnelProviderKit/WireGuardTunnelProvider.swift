@@ -308,7 +308,8 @@ open class WireGuardTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable 
             droppedIPv6: counters.droppedIPv6, droppedLocalDestination: counters.droppedLocalDestination,
             droppedMalformed: counters.droppedMalformed, rejectedByEngine: dataPlane?.engine.rejectedCount ?? 0,
             socketReconnects: socketReconnects, relayEndpoint: relayDescription,
-            hasStoredConfiguration: hasStoredConfiguration, storeErrorCode: storeErrorCode
+            hasStoredConfiguration: hasStoredConfiguration, storeErrorCode: storeErrorCode,
+            cleartextHTTPConnections: counters.cleartextHTTPConnections
         )
     }
 }
