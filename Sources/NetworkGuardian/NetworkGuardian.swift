@@ -117,6 +117,22 @@ public actor NetworkGuardian {
         publish(.blocked([.invalidated]))
     }
 
+    /// Re-verifies, and keeps re-verifying every `delay` (at most `attempts` times) while the tunnel
+    /// is up but has not completed its first handshake. Since D-025 macOS reports "connected" before
+    /// the relay has answered, so a single check right after a status change finds no handshake and
+    /// the gate would otherwise wait for the next periodic check.
+    @discardableResult
+    public func refreshUntilHandshake(attempts: Int = 15, delay: Duration = .seconds(2)) async -> GuardianState {
+        var state = await refresh()
+        var remaining = attempts
+        while remaining > 0, case .blocked(let failures) = state, failures.contains(.handshakeUnknown), !Task.isCancelled {
+            remaining -= 1
+            try? await Task.sleep(for: delay)
+            state = await refresh()
+        }
+        return state
+    }
+
     /// Re-verifies every `interval` until the calling task is cancelled (NET-02: every 60 s).
     public func runPeriodicVerification(every interval: Duration = .seconds(60)) async {
         while !Task.isCancelled {

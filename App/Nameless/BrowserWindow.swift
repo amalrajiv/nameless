@@ -40,7 +40,8 @@ struct BrowserWindow: View {
                 NavigationButtons(controller: activeController)
             }
             ToolbarItem(placement: .principal) {
-                AddressBar(controller: activeController, feedback: model.addressFeedback) { text in
+                AddressBar(controller: activeController, feedback: model.addressFeedback,
+                           focusRequests: model.addressFocusRequests) { text in
                     model.submitAddress(text)
                 }
                 .frame(minWidth: 280, idealWidth: 560, maxWidth: 760)
@@ -143,6 +144,7 @@ struct NavigationButtons: View {
 struct AddressBar: View {
     let controller: BrowserTabController?
     let feedback: String?
+    var focusRequests = 0
     let onSubmit: (String) -> Void
 
     @State private var text = ""
@@ -179,6 +181,7 @@ struct AddressBar: View {
         .onChange(of: isEditing) { _, editing in
             if editing { text = controller?.originDisplay?.editableText ?? "" }
         }
+        .onChange(of: focusRequests) { _, _ in isEditing = true }
         .onChange(of: controller?.committedURL) { _, _ in
             if !isEditing { text = controller?.originDisplay?.editableText ?? "" }
         }

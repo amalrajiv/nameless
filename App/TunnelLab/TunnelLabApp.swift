@@ -6,12 +6,18 @@ import UniformTypeIdentifiers
 @main
 struct TunnelLabApp: App {
     @State private var lab = TunnelLab()
+    @State private var filterSpike = FilterSpike()
 
     var body: some Scene {
         Window("Nameless Tunnel Lab", id: "lab") {
             TunnelLabView(lab: lab)
                 .frame(minWidth: 620, minHeight: 760)
                 .task { await lab.refresh() }
+        }
+        .restorationBehavior(.disabled)
+
+        Window("S3 Filter Spike", id: "filter") {
+            FilterSpikeView(spike: filterSpike)
         }
         .restorationBehavior(.disabled)
     }

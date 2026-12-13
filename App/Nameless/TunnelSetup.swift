@@ -149,7 +149,10 @@ struct TunnelSetupView: View {
             }
 
             step(3, "Connect", detail: "Status: \(Self.describe(setup.connectionStatus))" + (setup.lastReport.map { report in
-                " · last handshake \(report.handshakeAgeMs.map { "\($0 / 1000) s ago" } ?? "none") · \(report.droppedLocalDestination) local-network packets blocked · \(report.cleartextHTTPConnections.map(String.init) ?? "–") cleartext HTTP connections"
+                if let reason = report.blockingReason {
+                    return " · BLOCKING all traffic: \(reason) Disconnect to get your normal connection back."
+                }
+                return " · last handshake \(report.handshakeAgeMs.map { "\($0 / 1000) s ago" } ?? "none") · \(report.droppedLocalDestination) local-network packets blocked · \(report.cleartextHTTPConnections.map(String.init) ?? "–") cleartext HTTP connections"
             } ?? "")) {
                 switch setup.connectionStatus {
                 case .connected, .connecting, .reasserting:
@@ -214,12 +217,19 @@ struct TunnelSetupView: View {
 /// Runs entirely inside the app because, if macOS blocks traffic as it should, nothing outside
 /// this Mac (including a remote assistant) can reach it during the test. Steps:
 ///   1. Connected: exit check must say Mullvad; physical-interface probe must not report a leak.
-///   2. The extension cancels its own tunnel (simulated provider failure).
-///      Exit check must get no answer; physical probe must not report a leak. An answer = fail-open.
+///   2. Relay unreachable: the extension restarts and drops every datagram to the relay for
+///      `ProviderRequest.simulatedOutageSeconds`. Since D-025 the tunnel comes back up without a
+///      handshake, so macOS keeps capturing traffic (including sockets bound to Wi-Fi) while
+///      nothing gets through. Exit check must get no answer; the probe must not report a leak.
+///      Afterwards the tunnel must recover by itself.
+///   3. Start failure: the extension cancels its own tunnel, and every restart for the same time
+///      takes the fatal-start path (as with no usable configuration). Since D-026 that path brings
+///      the tunnel up in a blocking state instead of failing. Same checks. The time until it is
+///      back up is logged: it is about the window a crashed provider leaves open.
 ///      With the tunnel down the probe has no control path, so it reports `unknown` (D-022) and the
 ///      exit check, not the probe, is what proves nothing leaves.
-///   3. Reconnect. Then the user-initiated Disconnect is tested the same way, and it reconnects again.
-///   4. If reconnecting fails twice, the VPN configuration is removed, which always restores the
+///   4. Reconnect. Then the user-initiated Disconnect is tested the same way, and it reconnects again.
+///   5. If reconnecting fails twice, the VPN configuration is removed, which always restores the
 ///      normal connection.
 @MainActor
 @Observable
@@ -249,18 +259,57 @@ final class FailClosedSelfTest {
         log("1. Connected")
         await check(.tunnel)
 
-        log("2. Simulated extension failure (the extension cancels its own tunnel)")
+        let outage = ProviderRequest.simulatedOutageSeconds
+        log("2. Relay unreachable (the extension restarts and cannot reach the relay for \(outage) s)")
+        let relayOutageEnds = ContinuousClock.now + .seconds(outage)
+        manager.simulateRelayOutage()
+        guard await waitUntil({ manager.status != .connected }, seconds: 10) else {
+            log("   The extension did not restart. Is this a Debug build of extension 0.1.4 or later?")
+            return
+        }
+        if await waitUntil({ manager.status == .connected }, seconds: 15) {
+            log("   VPN status: connected again with no handshake (tunnel up, relay unreachable)")
+        } else {
+            log("   VPN status: \(manager.status.rawValue) (the tunnel did not come back up)")
+        }
+        await check(.noLeak)
+        log("   VPN status after the checks: \(manager.status.rawValue)")
+        try? await Task.sleep(until: relayOutageEnds + .seconds(1))
+        if await waitUntil({ await self.hasFreshHandshake() }, seconds: 30) {
+            log("   Recovered by itself: handshake completed once the relay was reachable")
+        } else {
+            log("   No handshake after the outage; reconnecting")
+            guard await reconnect() else { return }
+        }
+
+        log("3. Start failure (the extension stops, and every restart for \(outage) s fails as with no usable configuration)")
+        let outageEnds = ContinuousClock.now + .seconds(outage)
         manager.simulateProviderFailure()
         guard await waitUntil({ manager.status != .connected }, seconds: 10) else {
             log("   The extension did not stop. Is this a Debug build of the extension?")
             return
         }
-        log("   VPN status: \(manager.status.rawValue)")
-        try? await Task.sleep(for: .seconds(2))
+        let down = ContinuousClock.now
+        if await waitUntil({ manager.status == .connected }, seconds: 15) {
+            let gap = (ContinuousClock.now - down).formatted(.units(allowed: [.seconds, .milliseconds], width: .narrow))
+            log("   Back up \(gap) after stopping (about the gap a crash leaves)")
+        } else {
+            log("   VPN status: \(manager.status.rawValue) (the tunnel did not come back up)")
+        }
+        if let reason = await manager.providerStatus()?.blockingReason {
+            log("   Blocking state reported: \(reason)")
+        } else {
+            log("   UNKNOWN no blocking state reported. Is this a Debug build of extension 0.1.5 or later?")
+        }
         await check(.noLeak)
+        log("   VPN status after the checks: \(manager.status.rawValue)")
+        try? await Task.sleep(until: outageEnds + .seconds(1))
+        // A blocking tunnel stays up until it is stopped; restart it to leave the blocking state.
+        await manager.disconnect()
+        _ = await waitUntil({ manager.status == .disconnected }, seconds: 10)
         guard await reconnect() else { return }
 
-        log("3. User disconnect")
+        log("4. User disconnect")
         await manager.disconnect()
         _ = await waitUntil({ manager.status == .disconnected }, seconds: 10)
         log("   VPN status: \(manager.status.rawValue)")
@@ -268,7 +317,7 @@ final class FailClosedSelfTest {
         await check(.afterDisconnect)
         guard await reconnect() else { return }
 
-        log("4. Back on the tunnel")
+        log("5. Back on the tunnel")
         await check(.tunnel)
         log("Done.")
     }
@@ -276,8 +325,8 @@ final class FailClosedSelfTest {
     enum Expectation {
         /// Connected: traffic must exit via Mullvad and nothing may leave directly.
         case tunnel
-        /// After a failure: nothing may leave outside Mullvad. Either no route (dropped) or, if
-        /// auto-reconnect already restored the tunnel, a Mullvad exit both pass.
+        /// During an outage: nothing may reach the internet. No route (dropped) passes; a Mullvad
+        /// exit means the tunnel was back and proves nothing; any other exit is fail-open.
         case noLeak
         /// After a user Disconnect (auto-reconnect off): measured. A direct exit means macOS lets
         /// traffic flow normally after a deliberate disconnect (spec NET-10 asks to know this).
@@ -291,7 +340,7 @@ final class FailClosedSelfTest {
         switch (expectation, exit) {
         case (.tunnel, .mullvadExit): exitLine = "PASS exit is Mullvad"
         case (.noLeak, .unknown): exitLine = "PASS no route to the internet (dropped)"
-        case (.noLeak, .mullvadExit): exitLine = "PASS exit is Mullvad (auto-reconnect already restored the tunnel)"
+        case (.noLeak, .mullvadExit): exitLine = "UNKNOWN exit is Mullvad: the tunnel was already back, so the outage was not observed"
         case (.noLeak, .notMullvadExit): exitLine = "FAIL traffic reached the internet outside Mullvad (fail-open)"
         case (.afterDisconnect, .unknown): exitLine = "RESULT no internet after Disconnect: macOS keeps blocking"
         case (.afterDisconnect, .notMullvadExit): exitLine = "RESULT normal internet after Disconnect: macOS stops enforcing when you disconnect on purpose"
@@ -329,6 +378,20 @@ final class FailClosedSelfTest {
             try? await Task.sleep(for: .milliseconds(250))
         }
         return condition()
+    }
+
+    private func waitUntil(_ condition: @escaping @MainActor () async -> Bool, seconds: Int) async -> Bool {
+        let deadline = ContinuousClock.now + .seconds(seconds)
+        while ContinuousClock.now < deadline {
+            if await condition() { return true }
+            try? await Task.sleep(for: .seconds(1))
+        }
+        return await condition()
+    }
+
+    private func hasFreshHandshake() async -> Bool {
+        guard let age = await setup.manager.providerStatus()?.handshakeAgeMs else { return false }
+        return age < 30_000
     }
 
     private func log(_ line: String) {

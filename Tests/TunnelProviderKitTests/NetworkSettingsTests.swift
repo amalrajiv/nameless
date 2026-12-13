@@ -80,3 +80,71 @@ struct StatusReportCompatibilityTests {
         #expect(report.cleartextHTTPConnections == nil)
     }
 }
+
+@Suite("Simulated outage (DEBUG self-test)")
+struct SimulatedOutageClockTests {
+    private func defaults() -> UserDefaults {
+        let name = "nameless.tests.outage.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defaults.removePersistentDomain(forName: name)
+        return defaults
+    }
+
+    @Test func noOutageUntilOneBegins() {
+        #expect(!SimulatedOutageClock(defaults: defaults()).isActive())
+    }
+
+    @Test func anOutageLastsItsFullDurationThenClears() {
+        let clock = SimulatedOutageClock(defaults: defaults())
+        let start = Date(timeIntervalSince1970: 1_000_000)
+        clock.begin(now: start)
+        let length = TimeInterval(ProviderRequest.simulatedOutageSeconds)
+        #expect(clock.isActive(now: start))
+        #expect(clock.isActive(now: start.addingTimeInterval(length - 1)))
+        #expect(!clock.isActive(now: start.addingTimeInterval(length)))
+        // Cleared once over: a clock moved backwards afterwards cannot revive it.
+        #expect(!clock.isActive(now: start))
+    }
+
+    @Test func theTwoOutageKindsAreIndependent() {
+        let store = defaults()
+        SimulatedOutageClock(defaults: store, kind: .relayUnreachable).begin()
+        #expect(SimulatedOutageClock(defaults: store, kind: .relayUnreachable).isActive())
+        #expect(SimulatedOutageClock(defaults: store, kind: .relayUnreachable).activeUntil() != nil)
+        // A relay outage must not stop the provider from starting: that is the point of D-025.
+        #expect(!SimulatedOutageClock(defaults: store, kind: .providerDown).isActive())
+    }
+
+    @Test func aRelayOutageRequestIsAcceptedAndBounded() {
+        #expect(ProviderRequest(data: ProviderRequest.simulateRelayOutage.data) == .simulateRelayOutage)
+        #expect(ProviderRequest.simulateRelayOutage.data.count <= 64)
+    }
+
+    @Test func anOutageIsLongEnoughForTheChecks() {
+        // Exit check (5 s) + control + one probe per interface (5 s each) must fit inside it.
+        #expect(ProviderRequest.simulatedOutageSeconds >= 25)
+    }
+}
+
+@Suite("Blocking state (D-026)")
+struct BlockingStateTests {
+    /// The blocking tunnel must claim everything a working tunnel claims, so nothing is routed
+    /// around it, while its addresses lead nowhere.
+    @Test func blockingSettingsClaimAllTrafficAndAllDNS() throws {
+        let settings = WireGuardTunnelProvider.blockingNetworkSettings()
+        let v4 = try #require(settings.ipv4Settings?.includedRoutes)
+        let v6 = try #require(settings.ipv6Settings?.includedRoutes)
+        #expect(v4.contains { $0.destinationAddress == "0.0.0.0" && $0.destinationSubnetMask == "0.0.0.0" })
+        #expect(v6.contains { $0.destinationAddress == "::" && $0.destinationNetworkPrefixLength == 0 })
+        #expect(settings.ipv4Settings?.excludedRoutes?.isEmpty ?? true)
+        #expect(settings.ipv6Settings?.excludedRoutes?.isEmpty ?? true)
+        #expect(settings.dnsSettings?.matchDomains == [""])
+        #expect(settings.tunnelRemoteAddress.hasPrefix("192.0.2."), "documentation range: no real relay")
+        #expect(settings.dnsSettings?.servers.allSatisfy { $0.hasPrefix("192.0.2.") } == true)
+    }
+
+    @Test func aReportFromAnOlderExtensionHasNoBlockingReason() throws {
+        let old = #"{"packetsFromTunnel":0,"packetsToTunnel":0,"datagramsSent":0,"datagramsReceived":0,"droppedIPv6":0,"droppedLocalDestination":0,"droppedMalformed":0,"rejectedByEngine":0,"socketReconnects":0,"hasStoredConfiguration":false}"#
+        #expect(try JSONDecoder().decode(TunnelStatusReport.self, from: Data(old.utf8)).blockingReason == nil)
+    }
+}

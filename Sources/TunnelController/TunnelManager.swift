@@ -270,6 +270,12 @@ public final class TunnelManager {
         guard let session = manager?.connection as? NETunnelProviderSession else { return }
         try? session.sendProviderMessage(ProviderRequest.simulateFailure.data) { _ in }
     }
+
+    /// DEBUG only: asks the extension to restart and act as if the relay were unreachable.
+    public func simulateRelayOutage() {
+        guard let session = manager?.connection as? NETunnelProviderSession else { return }
+        try? session.sendProviderMessage(ProviderRequest.simulateRelayOutage.data) { _ in }
+    }
     #endif
 
     nonisolated static func map(_ status: NEVPNStatus) -> VPNConnectionStatus {

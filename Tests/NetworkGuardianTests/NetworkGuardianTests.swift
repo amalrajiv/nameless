@@ -15,6 +15,30 @@ struct NetworkGuardianTests {
         #expect(guardian.latch.currentPass() == nil)
     }
 
+    /// D-025: "connected" can arrive before the first handshake. The gate must open soon after the
+    /// handshake completes, not at the next 60-second check, and must stay closed until then.
+    @Test func gateOpensSoonAfterALateHandshake() async {
+        var values = FakeTunnel.Values()
+        values.handshakeAge = nil
+        let fake = FakeTunnel(values)
+        let guardian = NetworkGuardian.withFake(fake)
+        let settle = Task { await guardian.refreshUntilHandshake(attempts: 20, delay: .milliseconds(20)) }
+        try? await Task.sleep(for: .milliseconds(70))
+        #expect(guardian.latch.currentPass() == nil, "no handshake yet: the gate must stay closed")
+        fake.update { $0.handshakeAge = .seconds(1) }
+        #expect(await settle.value == .protected)
+        #expect(guardian.latch.currentPass() != nil)
+    }
+
+    @Test func aRelayThatNeverAnswersKeepsTheGateClosedAndStopsRetrying() async {
+        var values = FakeTunnel.Values()
+        values.handshakeAge = nil
+        let guardian = NetworkGuardian.withFake(FakeTunnel(values))
+        let state = await guardian.refreshUntilHandshake(attempts: 3, delay: .milliseconds(5))
+        #expect(state == .blocked([.handshakeUnknown]))
+        #expect(guardian.latch.currentPass() == nil)
+    }
+
     @Test func healthyTunnelOpensTheLatch() async {
         let guardian = NetworkGuardian.withFake(FakeTunnel())
         #expect(await guardian.refresh() == .protected)

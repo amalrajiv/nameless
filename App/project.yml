@@ -92,8 +92,8 @@ targets:
       properties:
         CFBundleDisplayName: Nameless Tunnel
         CFBundlePackageType: $(PRODUCT_BUNDLE_PACKAGE_TYPE)
-        CFBundleShortVersionString: "0.1.2"
-        CFBundleVersion: "3"
+        CFBundleShortVersionString: "0.1.5"
+        CFBundleVersion: "6"
         LSMinimumSystemVersion: "27.0"
         NSSystemExtensionUsageDescription: Carries all of this Mac's traffic through your Mullvad WireGuard relay so Nameless never browses on your normal connection.
         NetworkExtension:
@@ -123,6 +123,9 @@ targets:
       - target: TunnelLabExtension
         embed: true
         codeSign: true
+      - target: TunnelLabFilter
+        embed: true
+        codeSign: true
       - package: NamelessKit
         product: WireGuardConfig
     info:
@@ -130,8 +133,8 @@ targets:
       properties:
         CFBundleDisplayName: Nameless Tunnel Lab
         CFBundlePackageType: $(PRODUCT_BUNDLE_PACKAGE_TYPE)
-        CFBundleShortVersionString: "0.0.3"
-        CFBundleVersion: "3"
+        CFBundleShortVersionString: "0.0.4"
+        CFBundleVersion: "4"
         LSMinimumSystemVersion: "27.0"
         NSQuitAlwaysKeepsWindows: false
     entitlements:
@@ -142,7 +145,7 @@ targets:
         # Read the one .conf file the user picks in the open panel.
         com.apple.security.files.user-selected.read-only: true
         com.apple.developer.system-extension.install: true
-        com.apple.developer.networking.networkextension: [packet-tunnel-provider]
+        com.apple.developer.networking.networkextension: [packet-tunnel-provider, content-filter-provider]
         com.apple.security.application-groups: [$(TeamIdentifierPrefix)app.nameless.TunnelLab]
     settings:
       base:
@@ -185,6 +188,38 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.nameless.TunnelLab.PacketTunnel
         PRODUCT_NAME: app.nameless.TunnelLab.PacketTunnel
+        GENERATE_INFOPLIST_FILE: NO
+
+  # THROWAWAY SPIKE S3: content filter that confines the lab app to loopback (docs/experiments/S3.md).
+  TunnelLabFilter:
+    type: system-extension
+    platform: macOS
+    sources:
+      - path: TunnelLabFilter
+    info:
+      path: TunnelLabFilter/Info.plist
+      properties:
+        CFBundleDisplayName: Nameless Filter Spike
+        CFBundlePackageType: $(PRODUCT_BUNDLE_PACKAGE_TYPE)
+        CFBundleShortVersionString: "0.0.2"
+        CFBundleVersion: "2"
+        LSMinimumSystemVersion: "27.0"
+        NSSystemExtensionUsageDescription: Spike content filter that confines the Tunnel Lab app to loopback, to test whether macOS attributes WebKit traffic to the app.
+        NetworkExtension:
+          NEMachServiceName: $(TeamIdentifierPrefix)app.nameless.TunnelLab.Filter
+          NEProviderClasses:
+            com.apple.networkextension.filter-data: $(PRODUCT_MODULE_NAME).FilterDataProvider
+    entitlements:
+      path: TunnelLabFilter/TunnelLabFilter.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+        com.apple.developer.networking.networkextension: [content-filter-provider]
+        # NE system extensions must have an app group that prefixes NEMachServiceName (error 9 without it).
+        com.apple.security.application-groups: [$(TeamIdentifierPrefix)app.nameless.TunnelLab]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.nameless.TunnelLab.Filter
+        PRODUCT_NAME: app.nameless.TunnelLab.Filter
         GENERATE_INFOPLIST_FILE: NO
 
   # ---- DEBUG-ONLY OFFLINE HARNESS: real browser shell, fake tunnel, NO network entitlement. ----

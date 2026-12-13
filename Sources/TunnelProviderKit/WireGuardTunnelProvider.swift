@@ -10,8 +10,15 @@ import WireGuardEngine
 /// Enforcement does not live here: the app configures the tunnel with `includeAllNetworks` and no
 /// exclusions (NET-01, NET-04), so macOS drops traffic whenever this provider is not connected.
 /// This class's job is to bring the tunnel up correctly:
-/// - It completes a WireGuard handshake **before** calling `setTunnelNetworkSettings`, so macOS
-///   never routes traffic into a tunnel that cannot carry it (spec §8.4).
+/// - It calls `setTunnelNetworkSettings` once it can forward packets (engine built, relay socket
+///   ready), **without waiting for the relay to answer** (D-025). An unreachable relay then leaves
+///   the tunnel up and dropping, instead of failing every start: while starts were failing, macOS
+///   let sockets bound to Wi-Fi out directly (fail-closed self-test, 13 Dec 2026). The handshake is
+///   retried for as long as the tunnel is up, and the app's gate stays closed until one completes.
+/// - If it cannot start WireGuard at all (no or unreadable stored configuration, invalid
+///   configuration, keys refused), it still brings the tunnel up, in a **blocking state** that drops
+///   every packet, and reports why (D-026). A failed start would leave no tunnel, and macOS then
+///   lets sockets bound to Wi-Fi out directly.
 /// - Routes claim `0.0.0.0/0` and `::/0`; DNS is Mullvad's in-tunnel resolver (NET-03).
 /// - `TunnelDataPlane` drops IPv6 without a tunnel address and local-network destinations.
 ///
@@ -35,12 +42,20 @@ open class WireGuardTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable 
     private var socketReconnects = 0
     private var hasStoredConfiguration = false
     private var storeErrorCode: Int?
+    /// Why the tunnel is in the blocking state (D-026), or nil when WireGuard is running.
+    private var blockingReason: StartError?
+    private var droppedWhileBlocking = 0
+    #if DEBUG
+    /// DEBUG only: until when datagrams to the relay are dropped (simulated relay outage).
+    private var relayDroppedUntil: Date?
+    #endif
 
     /// Where the configuration is kept between starts. Overridable for tests.
     open var configurationStore: any ConfigurationStore { KeychainConfigurationVault() }
 
-    /// How long the start-up handshake may take before the tunnel refuses to come up.
-    open var handshakeTimeout: TimeInterval { 10 }
+    /// How long the start waits for the relay socket before bringing the tunnel up anyway. Nothing
+    /// fails the start: a relay that cannot be reached leaves the tunnel up and dropping (D-025).
+    open var socketReadyTimeout: TimeInterval { 10 }
 
     public enum StartError: LocalizedError {
         case noConfiguration
@@ -48,6 +63,8 @@ open class WireGuardTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable 
         case invalidConfiguration(String)
         case engineRefusedKeys
         case handshakeTimedOut
+        /// DEBUG builds only: a simulated outage is in progress (fail-closed self-test).
+        case simulatedOutage
 
         public var errorDescription: String? {
             switch self {
@@ -56,6 +73,7 @@ open class WireGuardTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable 
             case .invalidConfiguration(let why): return "The WireGuard configuration was refused: \(why)"
             case .engineRefusedKeys: return "The WireGuard engine refused the keys."
             case .handshakeTimedOut: return "The relay did not complete a WireGuard handshake in time."
+            case .simulatedOutage: return "A simulated outage is in progress (Debug self-test)."
             }
         }
     }
@@ -63,6 +81,14 @@ open class WireGuardTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable 
     // MARK: Start / stop
 
     override open func startTunnel(options: [String: NSObject]?, completionHandler: @escaping @Sendable ((any Error)?) -> Void) {
+        #if DEBUG
+        // Like a start that cannot succeed: until the outage ends every start, including the ones
+        // on-demand makes, takes the same path as a real fatal start error (D-026).
+        if SimulatedOutageClock(defaults: .standard).isActive() {
+            queue.async { self.startBlocking(.simulatedOutage, completion: completionHandler) }
+            return
+        }
+        #endif
         let store = configurationStore
         // Resolve on the caller's thread so only Sendable values cross onto the queue.
         let (source, storeError) = StartConfigurationResolver.resolve(options: options, store: store)
@@ -79,13 +105,14 @@ open class WireGuardTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable 
                 self.start(with: text, storeAfterValidation: nil, completion: completionHandler)
             case .none:
                 self.storeErrorCode = failedStatus
-                completionHandler(storeFailed ? StartError.storedConfigurationUnreadable : StartError.noConfiguration)
+                self.startBlocking(storeFailed ? .storedConfigurationUnreadable : .noConfiguration, completion: completionHandler)
             }
         }
     }
 
     override open func stopTunnel(with reason: NEProviderStopReason, completionHandler: @escaping @Sendable () -> Void) {
         queue.async {
+            self.blockingReason = nil
             self.timer?.cancel()
             self.timer = nil
             self.connection?.cancel()
@@ -109,17 +136,17 @@ open class WireGuardTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable 
         do {
             config = try WireGuardConfigParser.parse(text)
         } catch {
-            completion(StartError.invalidConfiguration(error.userMessage))
+            startBlocking(.invalidConfiguration(error.userMessage), completion: completion)
             return
         }
         let violations = TunnelPolicy.violations(of: config)
         guard violations.isEmpty else {
-            completion(StartError.invalidConfiguration("\(violations)"))
+            startBlocking(.invalidConfiguration("\(violations)"), completion: completion)
             return
         }
         let plan = TunnelNetworkPlan(config: config)
         guard let engine = GotaTunEngine(config: config, plan: plan) else {
-            completion(StartError.engineRefusedKeys)
+            startBlocking(.engineRefusedKeys, completion: completion)
             return
         }
         // Only a configuration that passed every check is stored (NET-07).
@@ -134,11 +161,18 @@ open class WireGuardTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable 
             }
         }
         self.plan = plan
+        #if DEBUG
+        relayDroppedUntil = SimulatedOutageClock(defaults: .standard, kind: .relayUnreachable).activeUntil()
+        #endif
         relayDescription = config.peer.endpoint.description
         dataPlane = TunnelDataPlane(
             engine: engine, plan: plan,
             sendToRelay: { [weak self] datagram in
-                self?.connection?.send(content: datagram, completion: .contentProcessed { _ in })
+                guard let self else { return }
+                #if DEBUG
+                if let until = self.relayDroppedUntil, Date() < until { return }
+                #endif
+                self.connection?.send(content: datagram, completion: .contentProcessed { _ in })
             },
             writeToTunnel: { [weak self] packets, families in
                 self?.packetFlow.writePackets(packets, withProtocols: families)
@@ -148,9 +182,52 @@ open class WireGuardTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable 
         let host: NWEndpoint.Host = address.family == .ipv4 ? .ipv4(IPv4Address(address.text)!) : .ipv6(IPv6Address(address.text)!)
         endpoint = .hostPort(host: host, port: NWEndpoint.Port(rawValue: config.peer.endpoint.port)!)
         startCompletion = completion
-        startDeadline = Date().addingTimeInterval(handshakeTimeout)
+        startDeadline = Date().addingTimeInterval(socketReadyTimeout)
         openConnection()
         startTimer()
+    }
+
+    // MARK: Blocking state (D-026)
+
+    /// Brings the tunnel up with no WireGuard behind it: every route and all DNS go into the tunnel
+    /// and every packet is dropped. Called on `queue`.
+    private func startBlocking(_ reason: StartError, completion: @escaping @Sendable ((any Error)?) -> Void) {
+        blockingReason = reason
+        setTunnelNetworkSettings(Self.blockingNetworkSettings()) { error in
+            self.queue.async {
+                completion(error)
+                if error == nil { self.dropPackets() }
+            }
+        }
+    }
+
+    private func dropPackets() {
+        packetFlow.readPackets { [weak self] packets, _ in
+            guard let self else { return }
+            self.queue.async {
+                guard self.blockingReason != nil else { return }
+                self.droppedWhileBlocking += packets.count
+                self.dropPackets()
+            }
+        }
+    }
+
+    /// Settings for the blocking state: the same routes as a working tunnel (`0.0.0.0/0`, `::/0`,
+    /// DNS for every domain), on documentation-range placeholder addresses that lead nowhere.
+    public static func blockingNetworkSettings() -> NEPacketTunnelNetworkSettings {
+        let settings = NEPacketTunnelNetworkSettings(tunnelRemoteAddress: "192.0.2.1")
+        let ipv4 = NEIPv4Settings(addresses: ["192.0.2.2"], subnetMasks: ["255.255.255.255"])
+        ipv4.includedRoutes = [NEIPv4Route.default()]
+        settings.ipv4Settings = ipv4
+        let ipv6 = NEIPv6Settings(addresses: ["fd6e:616d:656c:6573::1"],
+                                  networkPrefixLengths: [NSNumber(value: TunnelNetworkPlan.maxIPv6InterfacePrefix)])
+        ipv6.includedRoutes = [NEIPv6Route.default()]
+        settings.ipv6Settings = ipv6
+        let dns = NEDNSSettings(servers: ["192.0.2.3"])
+        dns.matchDomains = [""]
+        settings.dnsSettings = dns
+        settings.mtu = 1280
+        return settings
     }
 
     // MARK: Relay socket
@@ -166,6 +243,7 @@ open class WireGuardTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable 
             case .ready:
                 self.dataPlane?.startHandshake()
                 self.receive(on: connection)
+                self.completeStartIfPending()
             case .failed:
                 // Path changed or the socket died: reopen on the same endpoint (NET-05).
                 self.socketReconnects += 1
@@ -196,20 +274,22 @@ open class WireGuardTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable 
     private func onTick() {
         guard let dataPlane else { return }
         dataPlane.tick()
-        guard let completion = startCompletion else { return }
+        // A relay socket that is still not usable (no path to the relay yet) does not fail the
+        // start either: the tunnel comes up and drops, and the socket keeps retrying (D-025, D-026).
+        if startCompletion != nil, let deadline = startDeadline, Date() > deadline {
+            completeStartIfPending()
+        }
+    }
 
-        if dataPlane.engine.handshakeAge != nil {
-            // The relay answered: only now hand the routes to macOS (spec §8.4).
-            startCompletion = nil
-            applySettings { error in
-                completion(error)
-                if error == nil { self.readPackets() }
-            }
-        } else if let deadline = startDeadline, Date() > deadline {
-            startCompletion = nil
-            timer?.cancel()
-            connection?.cancel()
-            completion(StartError.handshakeTimedOut)
+    /// The provider can forward packets: hand the routes to macOS now (spec §8.4 as read in D-025).
+    /// Packets that arrive before the handshake completes stay inside the tunnel: the engine queues
+    /// or drops them, and nothing leaves except encrypted datagrams to the relay.
+    private func completeStartIfPending() {
+        guard let completion = startCompletion else { return }
+        startCompletion = nil
+        applySettings { error in
+            completion(error)
+            if error == nil { self.readPackets() }
         }
     }
 
@@ -289,6 +369,16 @@ open class WireGuardTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable 
                 }
             case .simulateFailure:
                 #if DEBUG
+                SimulatedOutageClock(defaults: .standard).begin()
+                completionHandler?(Data("ok".utf8))
+                self.cancelTunnelWithError(StartError.handshakeTimedOut)
+                #else
+                completionHandler?(nil)
+                #endif
+            case .simulateRelayOutage:
+                #if DEBUG
+                // Restart through on-demand so the start path itself meets the dead relay.
+                SimulatedOutageClock(defaults: .standard, kind: .relayUnreachable).begin()
                 completionHandler?(Data("ok".utf8))
                 self.cancelTunnelWithError(StartError.handshakeTimedOut)
                 #else
@@ -309,7 +399,41 @@ open class WireGuardTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable 
             droppedMalformed: counters.droppedMalformed, rejectedByEngine: dataPlane?.engine.rejectedCount ?? 0,
             socketReconnects: socketReconnects, relayEndpoint: relayDescription,
             hasStoredConfiguration: hasStoredConfiguration, storeErrorCode: storeErrorCode,
-            cleartextHTTPConnections: counters.cleartextHTTPConnections
+            cleartextHTTPConnections: counters.cleartextHTTPConnections,
+            blockingReason: blockingReason.map { $0.errorDescription ?? "\($0)" }
         )
     }
 }
+
+#if DEBUG
+/// DEBUG ONLY: when a simulated outage ends. Kept in the extension's own (root) defaults so it
+/// survives the provider being torn down and started again by on-demand.
+struct SimulatedOutageClock {
+    enum Kind: String {
+        /// The provider refuses to start (models a fatal start error or a crashed provider).
+        case providerDown = "nameless.debug.simulated-outage-until.v1"
+        /// The provider runs but every datagram to the relay is dropped (models an unreachable relay).
+        case relayUnreachable = "nameless.debug.simulated-relay-outage-until.v1"
+    }
+
+    let defaults: UserDefaults
+    var kind: Kind = .providerDown
+
+    func begin(now: Date = Date()) {
+        defaults.set(now.addingTimeInterval(TimeInterval(ProviderRequest.simulatedOutageSeconds)), forKey: kind.rawValue)
+    }
+
+    /// When the outage ends, if one is in progress.
+    func activeUntil(now: Date = Date()) -> Date? {
+        isActive(now: now) ? defaults.object(forKey: kind.rawValue) as? Date : nil
+    }
+
+    /// True while the outage lasts; clears the marker once it is over.
+    func isActive(now: Date = Date()) -> Bool {
+        guard let until = defaults.object(forKey: kind.rawValue) as? Date else { return false }
+        if now < until { return true }
+        defaults.removeObject(forKey: kind.rawValue)
+        return false
+    }
+}
+#endif

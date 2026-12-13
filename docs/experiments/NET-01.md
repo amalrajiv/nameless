@@ -42,12 +42,50 @@
 
 Not verified: that another same-user process cannot read the System keychain item (reading it would raise an admin prompt; not attempted), and a full scan of all of `~/Library` (stopped; too slow).
 
-## Fail-closed self-test (pending)
+## Fail-closed self-test (13 December 2026, Debug build, P0-5 probe)
 
-Nameless → Settings… (⌘,) → choose the `.conf` → **Run** (Debug build). It checks, in order: connected (exit must be Mullvad, nothing leaves directly); simulated extension failure (nothing may reach the internet at all); user Disconnect (same); reconnect. If reconnecting fails twice it removes the VPN configuration, which restores the normal connection.
+Run from Nameless → Settings… (⌘,) → **Run**. Steps: connected; simulated outage; user Disconnect; back on the tunnel. If reconnecting fails twice it removes the VPN configuration, which restores the normal connection.
+
+**Run 1 (extension 0.1.2):** the failure step did not observe the outage. On-demand restarted the tunnel before the exit check ran, which then answered from Mullvad. The self-test counted that as a pass; it now reports it as UNKNOWN.
+
+**Fix (extension 0.1.3):** in Debug builds a simulated failure also makes the extension refuse every start for `ProviderRequest.simulatedOutageSeconds` (30 s), as if the relay were unreachable, so on-demand cannot hide the outage (`SimulatedOutageClock`, `SimulatedOutageClockTests`). The checks run straight away, and the self-test reports whether the tunnel stayed down throughout.
+
+**Runs 2 and 3 (extension 0.1.3), identical results:**
+
+| Step | Result |
+|---|---|
+| 1. Connected | PASS exit is Mullvad; PASS nothing left over the physical interface directly |
+| 2. Simulated outage (VPN status "disconnecting" before and after the checks) | PASS the ordinary (unbound) exit check had no route; **FAIL a request bound to the physical interface reached the internet outside Mullvad** |
+| 3. User Disconnect | Normal internet; the physical interface reaches the internet directly. Expected: macOS stops enforcing when the user disconnects on purpose |
+| 4. Back on the tunnel | PASS on both checks; reconnected on attempt 1 each time |
+
+**Run 4 (extension 0.1.4, after the fix in D-025), 13 December 2026:**
+
+| Step | Result |
+|---|---|
+| 1. Connected | PASS exit is Mullvad; PASS nothing left over the physical interface directly |
+| 2. Relay unreachable (provider restarts; every datagram to the relay dropped for 30 s) | Tunnel came back up with no handshake. PASS no route to the internet. Physical-interface probe: no leak (the bound request got no answer; the round is "inconclusive" because the control cannot pass while nothing gets through). Recovered by itself once the relay was reachable |
+| 3. Provider down (provider refuses to start for 30 s) | PASS no route for ordinary traffic; **FAIL a request bound to Wi-Fi exited outside Mullvad**. Same as runs 2 and 3 |
+| 4. User Disconnect | Normal internet, as expected |
+| 5. Back on the tunnel | PASS on both checks |
+
+So the leak is closed whenever the provider is running, including when the relay is unreachable, which is the common real outage (relay down, network change, wake, captive portal). It remains while the provider process is not running: a crash until on-demand restarts it (expected to be about a second, not measured), or a start that fails for good (no stored configuration, unreadable keychain item, invalid configuration).
+
+**Run 5 (extension 0.1.5, after D-026), 13 December 2026: no FAIL in any step.**
+
+| Step | Result |
+|---|---|
+| 1. Connected | PASS on both checks |
+| 2. Relay unreachable | Up with no handshake; PASS no route; no leak; recovered by itself |
+| 3. Start failure (every start for 30 s takes the fatal-start path) | Back up **1.3 s** after stopping, in the blocking state, which reported its reason. PASS no route; physical-interface probe: no leak |
+| 4. User Disconnect | Normal internet, as expected |
+| 5. Back on the tunnel | PASS on both checks; the browser shows "Tunnel verified" |
+
+What remains open: the moment between a provider stopping and macOS restarting it. Here it was about 1.3 s, measured as the time from the stop to "connected" again. A real crash was not tested (the extension runs as root; killing it needs `sudo`). During that gap, interface-bound sockets can still get out.
+
+**Finding: fail-open for interface-bound sockets while the provider cannot start.** With `includeAllNetworks` and the tunnel down, macOS drops ordinary traffic but lets a socket bound to the physical interface (`requiredInterface` = Wi-Fi) reach the internet directly. While connected, the same socket is pulled into the tunnel (finding 1). Nameless's own pages are not affected in this state: WebKit's sockets are not interface-bound and the Network Guardian keeps the gate closed while the tunnel is down. Other apps on this Mac, and any system service that binds to an interface, can leak during an outage. So NET-01's "whole Mac fails closed" does not hold for that traffic. **Fixed for a running provider by D-025 (run 4) and for failed starts by D-026 (run 5). Open only for the gap while the provider process restarts (about 1.3 s measured).**
 
 ## Not yet done
 
 - The 50-iteration physical-interface packet captures (needs `sudo tcpdump`), provider `kill -9`, reboot/boot-window and extension-replacement tests (spec §10.6).
-- Key storage in the extension (NET-07), which on-demand reconnect depends on.
 - Certificate pinning for the Mullvad check endpoint.

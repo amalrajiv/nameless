@@ -35,6 +35,8 @@ struct NamelessApp: App {
                     .keyboardShortcut("t")
                 Button("Close Tab") { model.closeSelectedTab() }
                     .keyboardShortcut("w")
+                Button("Open Location…") { model.focusAddressBar() }
+                    .keyboardShortcut("l")
                 Divider()
                 Button("New Session (Wipe All Tabs)") { model.newSession() }
                     .keyboardShortcut("n", modifiers: [.command, .shift])

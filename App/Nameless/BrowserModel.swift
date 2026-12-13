@@ -58,6 +58,10 @@ final class BrowserModel {
     var selectedTabID: Tab.ID?
     /// Short, non-identifying feedback for the address bar (never contains the URL).
     var addressFeedback: String?
+    /// Bumped by Open Location (⌘L); the address bar takes keyboard focus on each change.
+    private(set) var addressFocusRequests = 0
+
+    func focusAddressBar() { addressFocusRequests += 1 }
 
     private let guardian: NetworkGuardian
     private let registry: CapsuleRegistry
@@ -237,7 +241,7 @@ final class BrowserModel {
         tunnelSetup?.onStatusChange = { [guardian] in
             Task {
                 await guardian.invalidate(.tunnelStatusChanged)
-                await guardian.refresh()
+                await guardian.refreshUntilHandshake()
             }
         }
         let center = NSWorkspace.shared.notificationCenter
@@ -248,7 +252,7 @@ final class BrowserModel {
         workspaceObservers.append(center.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { _ in
             Task {
                 await guardian.invalidate(.systemDidWake)
-                await guardian.refresh()
+                await guardian.refreshUntilHandshake()
             }
         })
 
