@@ -293,6 +293,24 @@ public final class BrowserTabController: NSObject {
 
 // MARK: - WKNavigationDelegate
 
+extension BrowserTabController {
+    /// Whether the current top-level load began as `http://` (TLS-01), across WebKit's own HTTPS
+    /// upgrade. WebKit asks the policy again for the upgraded `https://` copy of the same address;
+    /// treating that as a fresh HTTPS request lost the fact that the user asked for `http://`, so a
+    /// failed upgrade showed a generic error instead of "this site does not offer HTTPS"
+    /// (live TLS check, 13 Dec 2026).
+    nonisolated static func requestedHTTP(after previous: URL?, wasHTTP: Bool, next: URL) -> Bool {
+        if next.scheme?.lowercased() == "http" { return true }
+        guard wasHTTP, let previous, previous.scheme?.lowercased() == "http",
+              var upgraded = URLComponents(url: previous, resolvingAgainstBaseURL: false) else { return false }
+        upgraded.scheme = "https"
+        if upgraded.port == 80 { upgraded.port = nil }
+        var candidate = URLComponents(url: next, resolvingAgainstBaseURL: false)
+        if candidate?.port == 443 { candidate?.port = nil }
+        return upgraded.url == candidate?.url
+    }
+}
+
 extension BrowserTabController: WKNavigationDelegate {
     public func webView(
         _ webView: WKWebView,
@@ -317,8 +335,8 @@ extension BrowserTabController: WKNavigationDelegate {
         switch decision {
         case .allow:
             if isMainFrame {
+                requestedHTTP = Self.requestedHTTP(after: lastRequestedURL, wasHTTP: requestedHTTP, next: url)
                 lastRequestedURL = url
-                requestedHTTP = url.scheme?.lowercased() == "http"
                 trustFailureSeen = false
             }
             // Re-assert the hardened engine for every navigation (ISO-03, TLS-01).

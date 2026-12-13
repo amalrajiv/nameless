@@ -52,3 +52,27 @@ struct HTTPSPolicyScopeTests {
         #expect(BrowserTabController.httpsPolicy(for: URL(string: "nameless-test://t/x")!) == .keepAsRequested)
     }
 }
+
+@Suite("HTTP request memory across WebKit's upgrade (TLS-01)")
+struct RequestedHTTPTests {
+    let http = URL(string: "http://http.badssl.com/")!
+    let https = URL(string: "https://http.badssl.com/")!
+
+    @Test func anHTTPRequestIsRemembered() {
+        #expect(BrowserTabController.requestedHTTP(after: nil, wasHTTP: false, next: http))
+    }
+
+    @Test func theUpgradedCopyOfTheSameAddressKeepsIt() {
+        #expect(BrowserTabController.requestedHTTP(after: http, wasHTTP: true, next: https))
+        #expect(BrowserTabController.requestedHTTP(after: URL(string: "http://a.example:80/x?q=1")!, wasHTTP: true,
+                                                   next: URL(string: "https://a.example/x?q=1")!))
+    }
+
+    @Test func aDifferentAddressOrAPlainHTTPSRequestDoesNot() {
+        #expect(!BrowserTabController.requestedHTTP(after: http, wasHTTP: true, next: URL(string: "https://other.example/")!))
+        #expect(!BrowserTabController.requestedHTTP(after: http, wasHTTP: true, next: URL(string: "https://http.badssl.com/other")!))
+        #expect(!BrowserTabController.requestedHTTP(after: https, wasHTTP: false, next: https))
+        #expect(!BrowserTabController.requestedHTTP(after: nil, wasHTTP: false, next: https))
+    }
+}
+
