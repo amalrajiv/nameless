@@ -22,6 +22,7 @@ let package = Package(
         .library(name: "BrowserCore", targets: ["BrowserCore"]),
         .library(name: "WireGuardConfig", targets: ["WireGuardConfig"]),
         .library(name: "WireGuardEngine", targets: ["WireGuardEngine"]),
+        .library(name: "TunnelProviderKit", targets: ["TunnelProviderKit"]),
         // TEST DOUBLES. Only test targets and the DEBUG offline harness may link this;
         // scripts/check-no-test-doubles.sh fails if the Nameless app does.
         .library(name: "GuardianTestSupport", targets: ["GuardianTestSupport"]),
@@ -29,7 +30,7 @@ let package = Package(
     targets: [
         .target(name: "Diagnostics", swiftSettings: strictSettings),
         .target(name: "NetworkGuardian", dependencies: ["Diagnostics"], swiftSettings: strictSettings),
-        .target(name: "TunnelController", dependencies: ["NetworkGuardian"], swiftSettings: strictSettings),
+        .target(name: "TunnelController", dependencies: ["NetworkGuardian", "WireGuardConfig", "Diagnostics"], swiftSettings: strictSettings),
         .target(name: "SessionIsolation", dependencies: ["NetworkGuardian", "Diagnostics"], swiftSettings: strictSettings),
         .target(name: "PermissionPolicy", swiftSettings: strictSettings),
         .target(name: "DownloadProtection", swiftSettings: strictSettings),
@@ -39,6 +40,8 @@ let package = Package(
         // Build it first with scripts/build-engine.sh.
         .binaryTarget(name: "NamelessWGFFI", path: "Engine/build/NamelessWGFFI.xcframework"),
         .target(name: "WireGuardEngine", dependencies: ["NamelessWGFFI", "WireGuardConfig"], swiftSettings: strictSettings),
+        // The packet-tunnel provider shared by the product extension (and later the lab).
+        .target(name: "TunnelProviderKit", dependencies: ["WireGuardConfig", "WireGuardEngine"], swiftSettings: strictSettings),
         .target(
             name: "BrowserCore",
             dependencies: ["NetworkGuardian", "SessionIsolation", "PermissionPolicy", "DownloadProtection", "Diagnostics"],
@@ -55,6 +58,7 @@ let package = Package(
         .testTarget(name: "DownloadProtectionTests", dependencies: ["DownloadProtection"]),
         .testTarget(name: "WireGuardConfigTests", dependencies: ["WireGuardConfig"]),
         .testTarget(name: "WireGuardEngineTests", dependencies: ["WireGuardEngine", "WireGuardConfig"]),
+        .testTarget(name: "TunnelProviderKitTests", dependencies: ["TunnelProviderKit", "WireGuardConfig"]),
         .testTarget(name: "BrowserCoreTests", dependencies: ["BrowserCore", "NetworkGuardian", "SessionIsolation", "GuardianTestSupport"]),
     ]
 )

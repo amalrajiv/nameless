@@ -77,7 +77,7 @@ struct BrowserWindow: View {
                 }
             }
         } else {
-            GateBlockedView(state: model.guardianState, feedback: model.addressFeedback)
+            GateBlockedView(state: model.guardianState, feedback: model.addressFeedback, tunnelSetup: model.tunnelSetup)
         }
     }
 
@@ -284,6 +284,7 @@ struct GuardianBadge: View {
 struct GateBlockedView: View {
     let state: GuardianState
     let feedback: String?
+    var tunnelSetup: TunnelSetup? = nil
 
     var body: some View {
         ScrollView {
@@ -303,6 +304,10 @@ struct GateBlockedView: View {
 
                 if let feedback {
                     Text(feedback).foregroundStyle(.secondary)
+                }
+
+                if let tunnelSetup {
+                    TunnelSetupView(setup: tunnelSetup)
                 }
 
                 Divider()

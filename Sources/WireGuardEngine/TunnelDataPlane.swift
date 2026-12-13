@@ -21,6 +21,7 @@ public final class TunnelDataPlane {
         public var droppedIPv6 = 0
         public var droppedLocalDestination = 0
         public var droppedMalformed = 0
+        public init() {}
     }
 
     public private(set) var counters = Counters()

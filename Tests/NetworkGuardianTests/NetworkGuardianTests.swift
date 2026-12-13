@@ -64,19 +64,42 @@ struct NetworkGuardianTests {
         #expect(guardian.latch.isOpen == false)
     }
 
-    /// Evidence collected before a sleep or path change must not open the gate afterwards.
-    @Test func refreshRacingAnInvalidationIsDiscarded() async {
+    /// Evidence collected before a sleep or path change must not open the gate. The refresh
+    /// re-collects instead, so the gate opens only on evidence gathered after the change.
+    @Test func refreshRacingAnInvalidationRecollects() async {
         var values = FakeTunnel.Values()
         values.exitDelay = .milliseconds(300)
-        let guardian = NetworkGuardian.withFake(FakeTunnel(values))
+        let fake = FakeTunnel(values)
+        let guardian = NetworkGuardian.withFake(fake)
 
         async let refreshed = guardian.refresh()
         try? await Task.sleep(for: .milliseconds(50))
         await guardian.invalidate(.systemWillSleep)
         let state = await refreshed
 
+        #expect(fake.exitCheckCount == 2, "the pre-invalidation evidence was discarded and collected again")
+        #expect(state == .protected)
+    }
+
+    /// A tunnel whose state keeps changing never opens the gate on stale evidence.
+    @Test func endlessInvalidationsKeepTheGateClosed() async {
+        var values = FakeTunnel.Values()
+        values.exitDelay = .milliseconds(200)
+        let fake = FakeTunnel(values)
+        let guardian = NetworkGuardian.withFake(fake)
+
+        let invalidator = Task {
+            for _ in 0..<20 {
+                try? await Task.sleep(for: .milliseconds(60))
+                await guardian.invalidate(.networkPathChanged)
+            }
+        }
+        let state = await guardian.refresh()
+        invalidator.cancel()
+
         #expect(state == .blocked([.invalidated]))
         #expect(guardian.latch.isOpen == false)
+        #expect(fake.exitCheckCount == NetworkGuardian.maxCollectionAttempts)
     }
 
     @Test func stateStreamReportsTransitions() async {

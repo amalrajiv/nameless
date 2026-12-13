@@ -62,20 +62,29 @@ public actor NetworkGuardian {
         return stream
     }
 
+    /// How many times a refresh re-collects when an invalidation lands mid-collection.
+    static let maxCollectionAttempts = 3
+
     /// Collects fresh evidence and opens or closes the gate.
     @discardableResult
     public func refresh() async -> GuardianState {
-        let startEpoch = epoch
         let wasProtected = state.isProtected
         if !wasProtected { publish(.verifying) }
 
-        let evidence = await collectEvidence()
-
-        // An invalidation happened while we were collecting: this evidence predates it.
-        guard epoch == startEpoch else {
+        var startEpoch = epoch
+        var evidence = await collectEvidence()
+        var attempts = 1
+        // An invalidation happened while we were collecting: that evidence predates it and is
+        // discarded. Collect again (bounded) instead of waiting for the next periodic check.
+        while epoch != startEpoch {
             latch.close()
-            publish(.blocked([.invalidated]))
-            return state
+            guard attempts < Self.maxCollectionAttempts else {
+                publish(.blocked([.invalidated]))
+                return state
+            }
+            attempts += 1
+            startEpoch = epoch
+            evidence = await collectEvidence()
         }
 
         lastEvidence = evidence

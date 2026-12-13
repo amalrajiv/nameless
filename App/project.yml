@@ -32,6 +32,11 @@ targets:
     sources:
       - path: Nameless
     dependencies:
+      - target: NamelessTunnelExtension
+        embed: true
+        codeSign: true
+      - package: NamelessKit
+        product: TunnelController
       - package: NamelessKit
         product: BrowserCore
       - package: NamelessKit
@@ -59,12 +64,52 @@ targets:
         com.apple.security.app-sandbox: true
         com.apple.security.network.client: true
         com.apple.security.files.user-selected.read-write: true
+        # NET-01: install and control the packet-tunnel System Extension. Needs team signing.
+        com.apple.developer.system-extension.install: true
+        com.apple.developer.networking.networkextension: [packet-tunnel-provider]
+        com.apple.security.application-groups: [$(TeamIdentifierPrefix)app.nameless.NamelessBrowser]
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: app.nameless.Nameless
+        # app.nameless.Nameless is already registered by another developer (found 13 Dec 2026).
+        PRODUCT_BUNDLE_IDENTIFIER: app.nameless.NamelessBrowser
         PRODUCT_NAME: Nameless
         GENERATE_INFOPLIST_FILE: NO
         COMBINE_HIDPI_IMAGES: YES
+
+  # ---- PRODUCT packet-tunnel System Extension (NET-01). Embedded in Nameless.app. ----
+  NamelessTunnelExtension:
+    type: system-extension
+    platform: macOS
+    sources:
+      - path: NamelessTunnelExtension
+    dependencies:
+      - package: NamelessKit
+        product: TunnelProviderKit
+    info:
+      path: NamelessTunnelExtension/Info.plist
+      properties:
+        CFBundleDisplayName: Nameless Tunnel
+        CFBundlePackageType: $(PRODUCT_BUNDLE_PACKAGE_TYPE)
+        CFBundleShortVersionString: "0.1.1"
+        CFBundleVersion: "2"
+        LSMinimumSystemVersion: "27.0"
+        NSSystemExtensionUsageDescription: Carries all of this Mac's traffic through your Mullvad WireGuard relay so Nameless never browses on your normal connection.
+        NetworkExtension:
+          NEMachServiceName: $(TeamIdentifierPrefix)app.nameless.NamelessBrowser.TunnelExtension
+          NEProviderClasses:
+            com.apple.networkextension.packet-tunnel: $(PRODUCT_MODULE_NAME).PacketTunnelProvider
+    entitlements:
+      path: NamelessTunnelExtension/NamelessTunnelExtension.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+        com.apple.security.network.client: true
+        com.apple.developer.networking.networkextension: [packet-tunnel-provider]
+        com.apple.security.application-groups: [$(TeamIdentifierPrefix)app.nameless.NamelessBrowser]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.nameless.NamelessBrowser.TunnelExtension
+        PRODUCT_NAME: app.nameless.NamelessBrowser.TunnelExtension
+        GENERATE_INFOPLIST_FILE: NO
 
   # ---- THROWAWAY SPIKE: docs/EXPERIMENTS.md Q15. Needs a real team (App/Local.xcconfig). ----
   TunnelLab:
@@ -167,6 +212,8 @@ targets:
         product: Diagnostics
       - package: NamelessKit
         product: GuardianTestSupport
+      - package: NamelessKit
+        product: TunnelController
     info:
       path: Harness/Info.plist
       properties:

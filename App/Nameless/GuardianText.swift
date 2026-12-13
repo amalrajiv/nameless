@@ -19,7 +19,7 @@ enum GuardianText {
     static func explanation(for state: GuardianState) -> String {
         switch state {
         case .unconfigured:
-            return "No VPN tunnel is configured. This development build does not include the Nameless packet-tunnel System Extension yet, so browsing stays blocked."
+            return "No VPN tunnel is set up yet. Follow the steps below to install the tunnel and connect to your Mullvad relay."
         case .disconnected:
             return "The VPN tunnel is disconnected. Nameless never uses your normal network connection."
         case .connecting, .reconnecting:
@@ -27,7 +27,7 @@ enum GuardianText {
         case .verifying:
             return "Nameless is checking the tunnel."
         case .blocked:
-            return "The VPN reports a connection, but Nameless could not verify it."
+            return "The VPN reports a connection, but Nameless has not verified it. Browsing opens only after every check below passes."
         case .protected:
             return "The tunnel passed every check."
         }

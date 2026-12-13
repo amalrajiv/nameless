@@ -19,6 +19,16 @@ struct NamelessApp: App {
                 .task { await model.start() }
         }
         .restorationBehavior(.disabled)
+
+        // Nameless → Settings… (⌘,): the VPN panel stays reachable while browsing.
+        Settings {
+            if let setup = model.tunnelSetup {
+                ScrollView {
+                    TunnelSetupView(setup: setup).padding(20)
+                }
+                .frame(width: 620, height: 640)
+            }
+        }
         .commands {
             CommandGroup(replacing: .newItem) {
                 Button("New Tab") { model.newTab() }

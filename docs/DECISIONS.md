@@ -51,5 +51,18 @@ GotaTun (spec §8.10 first choice) is used through its `gotatun-noise` crate onl
 ## D-016 IPv6 interface prefix clamped to /120
 macOS installs no IPv6 routes for a /128 tunnel address. The address is kept; its interface prefix is clamped to /120 and `::/0` plus a route to the tunnel address are added (as wireguard-apple does). Found in the first live test.
 
-## D-017 Imported configurations are held in memory only (for now)
+## D-017 Imported configurations are held in memory only (superseded by D-021)
 Until the extension's own keychain storage is built and verified (NET-07), the configuration, including the private key, lives only in memory and is passed to the extension in the start options. Nothing is written to disk, UserDefaults or the VPN preferences. The import UI reads the user-chosen `.conf` file directly so the key never passes through the clipboard. Cost: re-import after each launch, and no on-demand reconnect.
+
+## D-018 On-demand reconnect off until the key lives in the extension (superseded by D-021)
+The spec's NET-01 approach includes on-demand connect. Until NET-07 stores the WireGuard key inside the extension, a system-initiated restart would start without a configuration, fail, and with `includeAllNetworks` leave the whole Mac offline. `ExpectedTunnelConfiguration.onDemandEnabled = false`; the read-back check enforces it. Reverse when NET-07 is done.
+
+## D-019 Leak probe judges exit identity, not connection failure
+On macOS 27.2.1 with `includeAllNetworks`, sockets bound to the physical interface are routed into the tunnel and succeed via Mullvad. NET-02 (f) is therefore implemented as `PhysicalInterfaceExitProbe`: an HTTPS request bound to each physical interface must either get no answer or come out at a Mullvad exit. See docs/experiments/NET-01.md.
+
+## D-020 Bundle ID app.nameless.NamelessBrowser
+`app.nameless.Nameless` is registered to another team. The extension ID is always the app ID plus `.TunnelExtension`.
+
+## D-021 The extension keeps the WireGuard configuration in its keychain (NET-07)
+The first Connect after an import passes the configuration in the start options; the extension validates it and stores it in the keychain of its own root process (the file-based System keychain, `KeychainConfigurationVault`). A start without a configuration (later Connects, on-demand) uses the stored copy. Once the extension reports `hasStoredConfiguration`, the app drops its in-memory copy of the key and keeps only a key-free summary (`nameless.tunnel.stored-configuration-summary.v1` in UserDefaults: relay address, relay-key fingerprint, DNS servers). On-demand reconnect (`NEOnDemandRuleConnect`, any interface) is enabled only after that confirmation, and turned off before a user Disconnect. Forget deletes the app's summary and asks the extension to delete its copy (only possible while connected).
+Limitations: root can read the System keychain item; the key is in the extension's memory while the tunnel runs; the app cannot verify the extension's keychain directly, so it relies on the extension's report.

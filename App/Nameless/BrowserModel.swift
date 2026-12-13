@@ -6,6 +6,7 @@ import os
 import BrowserCore
 import NetworkGuardian
 import SessionIsolation
+import TunnelController
 import WebKit
 
 /// How tabs are built. Production: the web, no test scheme, no home page.
@@ -58,27 +59,35 @@ final class BrowserModel {
     private let guardian: NetworkGuardian
     private let registry: CapsuleRegistry
     private let environment: TabEnvironment
+    /// The VPN setup and control surface. `nil` in the offline harness.
+    let tunnelSetup: TunnelSetup?
     private var externalQueue = PendingURLQueue()
     private var started = false
     private var tasks: [Task<Void, Never>] = []
     private var pathMonitor: NWPathMonitor?
     private var workspaceObservers: [NSObjectProtocol] = []
 
-    init(guardian: NetworkGuardian, environment: TabEnvironment = .production) {
+    init(guardian: NetworkGuardian, environment: TabEnvironment = .production, tunnelSetup: TunnelSetup? = nil) {
         self.guardian = guardian
         self.environment = environment
+        self.tunnelSetup = tunnelSetup
         self.registry = CapsuleRegistry(latch: guardian.latch)
         newTab()
     }
 
-    /// Production wiring. There is no tunnel implementation yet, so the evidence sources report
-    /// "unconfigured" and the gate cannot open (docs/DECISIONS.md D-006). This is deliberate.
+    /// Production wiring: all six NET-02 checks use real evidence — VPN status, configuration
+    /// read-back and handshake age from the system and the extension (a–c), Mullvad's exit check over
+    /// IPv4 and IPv6 (d, e), and a TCP probe forced onto the physical interface (f).
     static func makeProduction() -> BrowserModel {
-        BrowserModel(guardian: NetworkGuardian(
-            tunnel: UnavailableTunnelStatusSource(),
-            exitVerifier: UnavailableExitVerifier(),
-            physicalProbe: UnavailablePhysicalInterfaceProbe()
-        ))
+        let setup = TunnelSetup()
+        return BrowserModel(
+            guardian: NetworkGuardian(
+                tunnel: ManagedTunnelStatusSource(manager: setup.manager),
+                exitVerifier: MullvadExitVerifier(),
+                physicalProbe: PhysicalInterfaceExitProbe()
+            ),
+            tunnelSetup: setup
+        )
     }
 
     var selectedTab: Tab? { tabs.first { $0.id == selectedTabID } }
@@ -213,6 +222,13 @@ final class BrowserModel {
     // MARK: System events (NET-02, NET-05)
 
     private func observeSystemEvents() {
+        // NET-02: any VPN status change closes the gate until it is re-verified.
+        tunnelSetup?.onStatusChange = { [guardian] in
+            Task {
+                await guardian.invalidate(.tunnelStatusChanged)
+                await guardian.refresh()
+            }
+        }
         let center = NSWorkspace.shared.notificationCenter
         let guardian = self.guardian
         workspaceObservers.append(center.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { _ in

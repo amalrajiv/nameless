@@ -21,9 +21,9 @@ struct TunnelConfigurationPolicyTests {
         #expect(!s.excludeAPNs)
         #expect(!s.excludeCellularServices)
         #expect(!s.excludeDeviceCommunication)
-        #expect(s.isOnDemandEnabled)
+        #expect(s.isOnDemandEnabled, "on-demand reconnect is required once the key lives in the extension")
         #expect(s.includedRoutes == ["0.0.0.0/0", "::/0"])
-        #expect(s.excludedRoutes.isEmpty)
+        #expect(s.excludedRoutes == [])
     }
 
     static func weaken(_ field: String, _ s: inout TunnelConfigurationSnapshot) {
@@ -54,9 +54,16 @@ struct TunnelConfigurationPolicyTests {
         #expect(expected.check(snapshot) == .mismatch(fields: [field]))
     }
 
+    @Test func unobservedRoutesAreNotAssumed() {
+        var snapshot = expected.secureSnapshot
+        snapshot.includedRoutes = nil
+        snapshot.excludedRoutes = nil
+        #expect(expected.check(snapshot) == .matches, "flags still verified; routes checked only when observed")
+    }
+
     @Test func extraIncludedRoutesAreFine() {
         var snapshot = expected.secureSnapshot
-        snapshot.includedRoutes.insert("10.64.0.1/32")
+        snapshot.includedRoutes?.insert("10.64.0.1/32")
         #expect(expected.check(snapshot) == .matches)
     }
 }
