@@ -46,7 +46,8 @@ public final class FakeTunnel: TunnelStatusSource, ExitVerifier, PhysicalInterfa
 
 extension NetworkGuardian {
     /// A guardian wired entirely to one fake tunnel.
-    public static func withFake(_ fake: FakeTunnel, sourceTimeout: Duration = .seconds(2), latch: GateLatch = GateLatch()) -> NetworkGuardian {
-        NetworkGuardian(tunnel: fake, exitVerifier: fake, physicalProbe: fake, sourceTimeout: sourceTimeout, latch: latch)
+    public static func withFake(_ fake: FakeTunnel, sourceTimeout: Duration = .seconds(2), latch: GateLatch = GateLatch(),
+                                thresholds: GateThresholds = .default) -> NetworkGuardian {
+        NetworkGuardian(tunnel: fake, exitVerifier: fake, physicalProbe: fake, thresholds: thresholds, sourceTimeout: sourceTimeout, latch: latch)
     }
 }

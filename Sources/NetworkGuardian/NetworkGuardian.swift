@@ -62,30 +62,44 @@ public actor NetworkGuardian {
         return stream
     }
 
+    /// Failures that only mean "no answer yet".
+    static let passing: Set<GateFailure> = [.handshakeUnknown, .exitUnverified, .ipv6Unverified, .negativeProbeUnknown, .invalidated]
+
+    private var nextTicket: UInt64 = 0
+    private var lastDecidedTicket: UInt64 = 0
+
     /// How many times a refresh re-collects when an invalidation lands mid-collection.
     static let maxCollectionAttempts = 3
 
     /// Collects fresh evidence and opens or closes the gate.
     @discardableResult
     public func refresh() async -> GuardianState {
-        let wasProtected = state.isProtected
-        if !wasProtected { publish(.verifying) }
+        // Checks overlap (a wake causes several). Each takes a number when it starts collecting.
+        var ticket = takeTicket()
+        if !state.isProtected { publish(.verifying) }
 
         var startEpoch = epoch
         var evidence = await collectEvidence()
         var attempts = 1
         // An invalidation happened while we were collecting: that evidence predates it and is
         // discarded. Collect again (bounded) instead of waiting for the next periodic check.
+        // (The invalidation closed the gate itself. If it is open now, a newer check opened it, and
+        // closing it here would void the passes that pages took from that one.)
         while epoch != startEpoch {
-            latch.close()
             guard attempts < Self.maxCollectionAttempts else {
+                guard ticket > lastDecidedTicket else { return state }
                 publish(.blocked([.invalidated]))
                 return state
             }
             attempts += 1
+            ticket = takeTicket()
             startEpoch = epoch
             evidence = await collectEvidence()
         }
+
+        // A check that started later has already decided: this evidence is older, whatever it says.
+        guard ticket > lastDecidedTicket else { return state }
+        lastDecidedTicket = ticket
 
         lastEvidence = evidence
         let decision = GatePolicy.evaluate(evidence, now: clock.now, thresholds: thresholds)
@@ -93,19 +107,30 @@ public actor NetworkGuardian {
         switch decision {
         case .open:
             let expiry = evidence.collectedAt.advanced(by: thresholds.maxEvidenceAge)
-            if wasProtected && latch.isOpen {
+            if latch.isOpen {
+                // Judged now, not when this check started: another one may have opened the gate
+                // since. Opening it again would void the passes that pages hold, and they would
+                // stay blank without being told (found after waking, 14 Dec 2026).
                 latch.extend(until: expiry)
             } else {
+                // The evidence expired while the state still said "protected": observers must see
+                // the gate close, or they would not know to take a new pass.
+                if state.isProtected { publish(.blocked([.evidenceStale])) }
                 latch.open(until: expiry)
                 SecurityLog.record(.gateOpened)
             }
         case .closed:
-            if latch.isOpen || wasProtected { SecurityLog.record(.gateClosed) }
+            if latch.isOpen || state.isProtected { SecurityLog.record(.gateClosed) }
             latch.close()
         }
 
         publish(GuardianState.derive(status: evidence.connectionStatus, decision: decision))
         return state
+    }
+
+    private func takeTicket() -> UInt64 {
+        nextTicket += 1
+        return nextTicket
     }
 
     /// Closes the gate immediately. Call on sleep, wake, path change or tunnel status change,
@@ -121,11 +146,14 @@ public actor NetworkGuardian {
     /// is up but has not completed its first handshake. Since D-025 macOS reports "connected" before
     /// the relay has answered, so a single check right after a status change finds no handshake and
     /// the gate would otherwise wait for the next periodic check.
+    ///
+    /// The same goes for checks that got no answer yet (a network that is still coming up after a
+    /// wake). Anything that is a finding rather than silence is not retried here.
     @discardableResult
     public func refreshUntilHandshake(attempts: Int = 15, delay: Duration = .seconds(2)) async -> GuardianState {
         var state = await refresh()
         var remaining = attempts
-        while remaining > 0, case .blocked(let failures) = state, failures.contains(.handshakeUnknown), !Task.isCancelled {
+        while remaining > 0, case .blocked(let failures) = state, failures.isSubset(of: Self.passing), !Task.isCancelled {
             remaining -= 1
             try? await Task.sleep(for: delay)
             state = await refresh()

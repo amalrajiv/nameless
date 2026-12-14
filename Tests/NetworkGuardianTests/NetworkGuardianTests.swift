@@ -15,6 +15,97 @@ struct NetworkGuardianTests {
         #expect(guardian.latch.currentPass() == nil)
     }
 
+    /// After a wake several checks run at once. A page takes its pass when the first one opens the
+    /// gate; the others must not void it, because nothing would tell the page (it stayed blank).
+    @Test func overlappingChecksDoNotVoidAPass() async throws {
+        var values = FakeTunnel.Values()
+        values.exitDelay = .milliseconds(60)
+        let fake = FakeTunnel(values)
+        let guardian = NetworkGuardian.withFake(fake)
+        let slow = (0..<4).map { _ in Task { await guardian.refresh() } }
+        try await Task.sleep(for: .milliseconds(20))
+        fake.update { $0.exitDelay = .zero }
+        #expect(await guardian.refresh() == .protected)
+        let pass = try #require(guardian.latch.currentPass())
+        for task in slow { #expect(await task.value == .protected) }
+        #expect(guardian.latch.isValid(pass), "the page's pass must survive the checks that finish later")
+        #expect(await guardian.refresh() == .protected)
+        #expect(guardian.latch.isValid(pass))
+    }
+
+    /// A check that began before the network was back must not close what a newer one opened.
+    @Test func anOlderCheckCannotOverruleANewerOne() async throws {
+        var values = FakeTunnel.Values()
+        values.exitDelay = .milliseconds(100)
+        values.handshakeAge = nil
+        let fake = FakeTunnel(values)
+        let guardian = NetworkGuardian.withFake(fake)
+        let older = Task { await guardian.refresh() }
+        try await Task.sleep(for: .milliseconds(30))
+        fake.update { $0.exitDelay = .zero; $0.handshakeAge = .seconds(1) }
+        #expect(await guardian.refresh() == .protected)
+        let pass = try #require(guardian.latch.currentPass())
+        #expect(await older.value == .protected)
+        #expect(guardian.latch.isValid(pass))
+        // But a newer failure always closes it.
+        fake.update { $0.exit = .notMullvadExit }
+        #expect(await guardian.refresh() != .protected)
+        #expect(guardian.latch.currentPass() == nil)
+    }
+
+    /// A check interrupted by a network change starts over; meanwhile a newer one may have opened the
+    /// gate, and that must stand.
+    @Test func anInterruptedCheckDoesNotCloseWhatANewerOneOpened() async throws {
+        var values = FakeTunnel.Values()
+        values.exitDelay = .milliseconds(120)
+        let fake = FakeTunnel(values)
+        let guardian = NetworkGuardian.withFake(fake)
+        let interrupted = Task { await guardian.refresh() }
+        try await Task.sleep(for: .milliseconds(30))
+        await guardian.invalidate(.networkPathChanged)
+        #expect(guardian.latch.currentPass() == nil)
+        fake.update { $0.exitDelay = .zero }
+        #expect(await guardian.refresh() == .protected)
+        let pass = try #require(guardian.latch.currentPass())
+        #expect(await interrupted.value == .protected)
+        #expect(guardian.latch.isValid(pass))
+    }
+
+    /// The gate expired unnoticed (checks delayed past its lifetime). Reopening voids every pass, so
+    /// observers must see it close first.
+    @Test(.timeLimit(.minutes(1))) func reopeningAfterExpiryIsAnnounced() async throws {
+        let guardian = NetworkGuardian.withFake(FakeTunnel(), thresholds: GateThresholds(maxEvidenceAge: .milliseconds(150)))
+        var states: [GuardianState] = []
+        let stream = await guardian.states()
+        #expect(await guardian.refresh() == .protected)
+        try await Task.sleep(for: .milliseconds(250))
+        #expect(guardian.latch.currentPass() == nil, "expired")
+        #expect(await guardian.refresh() == .protected)
+        for await state in stream {
+            states.append(state)
+            if states.filter(\.isProtected).count == 2 { break }
+        }
+        let first = try #require(states.firstIndex(of: .protected))
+        #expect(states[states.index(after: first)] == .blocked([.evidenceStale]))
+    }
+
+    @Test func aCheckWithoutAnswersIsRetriedButAFindingIsNot() async {
+        var values = FakeTunnel.Values()
+        values.exit = .unknown
+        values.negative = .unknown
+        let fake = FakeTunnel(values)
+        let guardian = NetworkGuardian.withFake(fake)
+        let settle = Task { await guardian.refreshUntilHandshake(attempts: 50, delay: .milliseconds(10)) }
+        try? await Task.sleep(for: .milliseconds(60))
+        fake.update { $0.exit = .mullvadExit; $0.negative = .blockedAsExpected }
+        #expect(await settle.value == .protected)
+
+        fake.update { $0.exit = .notMullvadExit }
+        let before = fake.exitCheckCount
+        _ = await guardian.refreshUntilHandshake(attempts: 50, delay: .milliseconds(10))
+        #expect(fake.exitCheckCount == before + 1)
+    }
+
     /// D-025: "connected" can arrive before the first handshake. The gate must open soon after the
     /// handshake completes, not at the next 60-second check, and must stay closed until then.
     @Test func gateOpensSoonAfterALateHandshake() async {
