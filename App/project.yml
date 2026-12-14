@@ -31,6 +31,10 @@ targets:
     platform: macOS
     sources:
       - path: Nameless
+      # Icon Composer document. Open it with Icon Composer (in Xcode) to change it.
+      - path: Icon/Nameless.icon
+        type: file
+        buildPhase: resources
     dependencies:
       - target: NamelessTunnelExtension
         embed: true
@@ -85,6 +89,7 @@ targets:
         PRODUCT_NAME: Nameless
         GENERATE_INFOPLIST_FILE: NO
         COMBINE_HIDPI_IMAGES: YES
+        ASSETCATALOG_COMPILER_APPICON_NAME: Nameless
 
   # ---- PRODUCT packet-tunnel System Extension (NET-01). Embedded in Nameless.app. ----
   NamelessTunnelExtension:
