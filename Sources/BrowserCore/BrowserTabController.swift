@@ -3,6 +3,7 @@ public import Foundation
 public import Observation
 public import WebKit
 public import SessionIsolation
+public import ContentShield
 public import NetworkGuardian
 import PermissionPolicy
 import DownloadProtection
@@ -60,6 +61,9 @@ public final class BrowserTabController: NSObject {
     @ObservationIgnored private var dialogsShown = 0
     @ObservationIgnored private var dialogsSilenced = false
     @ObservationIgnored private var dialogSite: SecurityOriginKey?
+    @ObservationIgnored private let exceptions: SiteExceptions
+    @ObservationIgnored private var trackerLists: [WKContentRuleList] = []
+    @ObservationIgnored private var blocksTrackers = true
     @ObservationIgnored private let downloads: DownloadCenter
     @ObservationIgnored private var downloadContinuation: CheckedContinuation<URL?, Never>?
     /// The download being decided on. Only one at a time.
@@ -79,14 +83,18 @@ public final class BrowserTabController: NSObject {
         scope: NavigationScope = .production,
         schemeHandlers: [String: any WKURLSchemeHandler] = [:],
         downloads: DownloadCenter? = nil,
+        trackerLists: [WKContentRuleList] = [],
+        exceptions: SiteExceptions? = nil,
         prepareStore: ((WKWebsiteDataStore) throws -> Void)? = nil
     ) throws {
         self.downloads = downloads ?? DownloadCenter()
+        self.exceptions = exceptions ?? SiteExceptions()
         self.capsule = capsule
         self.latch = latch
         self.scope = scope
         self.webView = try WebViewFactory.makeWebView(for: capsule, ruleLists: ruleLists, schemeHandlers: schemeHandlers, prepareStore: prepareStore)
         super.init()
+        setTrackerLists(trackerLists)
         webView.navigationDelegate = self
         webView.uiDelegate = self
         observeWebView()
@@ -190,6 +198,34 @@ public final class BrowserTabController: NSObject {
         uploadContinuation = nil
         pendingUpload = nil
         continuation.resume(returning: files)
+    }
+
+    // MARK: Ad and tracker blocking (CS-01)
+
+    /// Other lists, for everything loaded from now on. Nameless's own rules are not among them and stay.
+    public func setTrackerLists(_ lists: [WKContentRuleList]) {
+        let controller = webView.configuration.userContentController
+        if blocksTrackers {
+            for list in trackerLists { controller.remove(list) }
+            for list in lists { controller.add(list) }
+        }
+        trackerLists = lists
+    }
+
+    /// Switches blocking on or off for the site that is showing, and loads the page again.
+    public func setBlocking(_ on: Bool) {
+        guard let url = committedURL else { return }
+        exceptions.set(!on, for: url)
+        reload()
+    }
+
+    /// Before each page: are the lists in force for it?
+    private func applyExceptions(for url: URL) {
+        let wanted = !exceptions.contains(url)
+        guard wanted != blocksTrackers else { return }
+        blocksTrackers = wanted
+        let controller = webView.configuration.userContentController
+        for list in trackerLists { if wanted { controller.add(list) } else { controller.remove(list) } }
     }
 
     // MARK: Save as PDF
@@ -518,6 +554,7 @@ extension BrowserTabController: WKNavigationDelegate {
                 requestedHTTP = Self.requestedHTTP(after: lastRequestedURL, wasHTTP: requestedHTTP, next: url)
                 lastRequestedURL = url
                 trustFailureSeen = false
+                applyExceptions(for: url)
             }
             // Re-assert the hardened engine for every navigation (ISO-03, TLS-01).
             preferences.securityRestrictionMode = .lockdown

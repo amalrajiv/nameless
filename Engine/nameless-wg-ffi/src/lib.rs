@@ -8,8 +8,10 @@
 //! from a single serial queue.
 //!
 //! Safety: every pointer is checked for null; lengths are bounded by the caller-supplied
-//! capacities. Panics abort the extension (`panic = "abort"`) rather than unwinding into Swift.
+//! capacities. A panic ends the process rather than unwinding into Swift: Rust aborts when one
+//! reaches an `extern "C"` function. Only `filters` catches its own.
 
+mod filters;
 mod netstack;
 
 use std::collections::VecDeque;

@@ -71,4 +71,9 @@ size_t nwg_stack_udp_recv(NWGStack *_Nullable stack, uint32_t id, uint8_t *_Null
 void nwg_stack_udp_close(NWGStack *_Nullable stack, uint32_t id);
 size_t nwg_stack_socket_count(NWGStack *_Nullable stack);
 
+// ---- Ad and tracker lists to WebKit content rules (src/filters.rs). Any thread. ----
+// JSON {"lists": [rule list as text...], "used": n, "skipped": n}, or NULL. Give it back to nwg_filters_free.
+uint8_t *_Nullable nwg_filters_convert(const uint8_t *_Nullable text, size_t len, size_t max_rules, size_t *_Nullable out_len);
+void nwg_filters_free(uint8_t *_Nullable json, size_t len);
+
 #endif

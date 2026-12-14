@@ -22,6 +22,8 @@ struct TabEnvironment {
     var homeURL: URL?
     /// DEBUG harness only: run without content rules, as the control for rule tests.
     var disableContentRules = false
+    /// How blocking lists are fetched: through the tunnel, or not at all (`nil`, the harness).
+    var listConnection: (@Sendable () async -> URLSessionConfiguration?)?
     /// The harness keeps bookmarks in memory only.
     var bookmarks: (() -> BookmarkStore)?
 
@@ -121,6 +123,23 @@ final class BrowserModel {
         }
     }
 
+    // MARK: Ad and tracker blocking (CS-01, CS-02)
+
+    /// `nil` in the offline harness.
+    let trackers: TrackerShield?
+    /// Sites where the user switched blocking off, until New Session or quit.
+    let siteExceptions = SiteExceptions()
+
+    private func updateTrackersIfDue() {
+        guard isProtected, let trackers, trackers.isDue() else { return }
+        Task { await trackers.update() }
+    }
+
+    func updateTrackersNow() {
+        guard isProtected, let trackers else { return }
+        Task { await trackers.update() }
+    }
+
     // MARK: Find on page
 
     private(set) var isFinding = false
@@ -190,6 +209,18 @@ final class BrowserModel {
         self.tunnelSetup = tunnelSetup
         self.registry = CapsuleRegistry(latch: guardian.latch)
         bookmarks = environment.bookmarks?() ?? .production()
+        if let connection = environment.listConnection {
+            let (fetcher, latch) = (ListFetcher(configuration: connection), guardian.latch)
+            trackers = TrackerShield { url in
+                // Only while the tunnel is verified, at the start and at the end (CS-02, NET-02).
+                guard latch.isOpen else { throw CancellationError() }
+                let data = try await fetcher.fetch(url)
+                guard latch.isOpen else { throw CancellationError() }
+                return data
+            }
+        } else {
+            trackers = nil
+        }
         newTab()
     }
 
@@ -207,6 +238,12 @@ final class BrowserModel {
         let setup = AppTunnelSetup()
         var environment = TabEnvironment.production
         environment.prepareStore = { [setup] in try setup.confine($0) }
+        environment.listConnection = { [tunnel = setup.tunnel] in
+            guard let proxy = try? await tunnel.openProxy() else { return nil }
+            let configuration = URLSessionConfiguration.ephemeral
+            configuration.proxyConfigurations = [proxy.configuration()]
+            return configuration
+        }
         return BrowserModel(
             guardian: NetworkGuardian(
                 tunnel: AppTunnelStatusSource(tunnel: setup.tunnel),
@@ -223,12 +260,15 @@ final class BrowserModel {
     /// physical interface (f).
     private static func makeWholeMac() -> BrowserModel {
         let setup = TunnelSetup()
+        var environment = TabEnvironment.production
+        environment.listConnection = { .ephemeral } // macOS sends everything through the tunnel
         return BrowserModel(
             guardian: NetworkGuardian(
                 tunnel: ManagedTunnelStatusSource(manager: setup.manager),
                 exitVerifier: MullvadExitVerifier(),
                 physicalProbe: PhysicalInterfaceExitProbe()
             ),
+            environment: environment,
             tunnelSetup: setup
         )
     }
@@ -243,6 +283,17 @@ final class BrowserModel {
         started = true
         await contentShield.load()
         contentShieldFailed = contentShield.state != .ready
+        trackers?.onChange = { [weak self] in
+            guard let self, let lists = trackers?.ruleLists else { return }
+            for tab in tabs { tab.controller?.setTrackerLists(lists) }
+        }
+        await trackers?.load()
+        tasks.append(Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(10 * 60))
+                self?.updateTrackersIfDue()
+            }
+        })
         observeSystemEvents()
 
         let guardian = self.guardian
@@ -280,6 +331,7 @@ final class BrowserModel {
         registry.apply(state)
         guard state.isProtected else { return }
         activateWaitingTabs()
+        updateTrackersIfDue()
     }
 
     /// Called only after the Guardian reports .protected. Each capsule re-checks the latch itself.
@@ -304,7 +356,8 @@ final class BrowserModel {
                     tab.controller = try BrowserTabController(
                         capsule: tab.capsule, latch: guardian.latch, ruleLists: ruleLists,
                         scope: environment.scope, schemeHandlers: environment.schemeHandlers,
-                        downloads: downloads, prepareStore: environment.prepareStore
+                        downloads: downloads, trackerLists: trackers?.ruleLists ?? [], exceptions: siteExceptions,
+                        prepareStore: environment.prepareStore
                     )
                     if tab.pendingURL == nil { tab.pendingURL = environment.homeURL }
                 }
@@ -401,6 +454,7 @@ final class BrowserModel {
         downloads.wipe()
         externalQueue.clear()
         closedAddresses = []
+        siteExceptions.clear()
         for tab in tabs { tab.controller = nil }
         tabs.removeAll()
         addressFeedback = nil

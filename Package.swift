@@ -36,8 +36,8 @@ let package = Package(
         .target(name: "SessionIsolation", dependencies: ["NetworkGuardian", "Diagnostics"], swiftSettings: strictSettings),
         .target(name: "PermissionPolicy", swiftSettings: strictSettings),
         .target(name: "DownloadProtection", swiftSettings: strictSettings),
-        // Built-in WebKit content rules (TLS-02, ISO-04, CS-03) and their compile pipeline.
-        .target(name: "ContentShield", swiftSettings: strictSettings),
+        // Built-in WebKit content rules (TLS-02, ISO-04, CS-03), and ad and tracker lists (CS-01, CS-02).
+        .target(name: "ContentShield", dependencies: ["NamelessWGFFI"], swiftSettings: strictSettings),
         // Parses and vets imported WireGuard configs (NET-07, NET-10). Shared by app and extension.
         .target(name: "WireGuardConfig", swiftSettings: strictSettings),
         // GotaTun 0.11.0 WireGuard state machine via the Rust C-ABI bridge in Engine/nameless-wg-ffi.
@@ -66,7 +66,7 @@ let package = Package(
         .testTarget(name: "ContentShieldTests", dependencies: ["ContentShield"]),
         .testTarget(name: "WireGuardEngineTests", dependencies: ["WireGuardEngine", "WireGuardConfig"]),
         .testTarget(name: "TunnelProviderKitTests", dependencies: ["TunnelProviderKit", "WireGuardConfig"]),
-        .testTarget(name: "AppTunnelTests", dependencies: ["AppTunnel", "WireGuardEngine", "WireGuardConfig", "NetworkGuardian", "BrowserCore", "ContentShield"]),
+        .testTarget(name: "AppTunnelTests", dependencies: ["AppTunnel", "WireGuardEngine", "WireGuardConfig", "NetworkGuardian", "BrowserCore", "ContentShield", "SessionIsolation", "GuardianTestSupport"]),
         .testTarget(name: "BrowserCoreTests", dependencies: ["BrowserCore", "NetworkGuardian", "SessionIsolation", "GuardianTestSupport"]),
     ]
 )

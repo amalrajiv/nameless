@@ -126,3 +126,15 @@ Opening macOS's print panel makes the app look for printers on the local network
 macOS does not send requests for this Mac's own addresses to a proxy, whatever the proxy configuration says (measured 15 Dec 2026, URLSession and WebKit): 127.0.0.0/8, `localhost`, `::1`, `0.0.0.0`, `::`, 169.254.0.0/16, and this Mac's own IPv4 and IPv6 addresses, public ones included. Other devices on the same network do go to the proxy, which refuses them. The earlier test for this passed only because nothing was listening on the port it tried.
 So CS-03 rests on the content rules and the navigation policy there. `ThisMacTests` has a page try 15 spellings of this Mac's address, with up to 9 kinds of request each, directly and through a public site's redirect: nothing arrives with the rules, and 139 requests arrive without them.
 The gap was this Mac's own public IPv6 address, which looks like any other. Every address written as IPv6 numbers is now refused. Sites use names. Not covered: a Mac that has a public IPv4 address of its own (rare behind a home router), and a compromised WebKit process, which rules do not bind.
+
+## D-034 Ad and tracker blocking with EasyList and EasyPrivacy
+The user chose these two lists and adblock-rust 0.13.7 (MPL-2.0, 46 more pinned packages, conversion only). uBlock's own lists are left out: many of their rules need features WebKit does not have.
+- **Licences.** The lists are GPL-3.0 or CC BY-SA 3.0. They are fetched while Nameless runs and never shipped. Settings names the authors and licences.
+- **Fetching.** Once a day, only while the tunnel is verified, through it, over HTTPS. No cookies, no cache, no ETag, and a plain User-Agent, so one Nameless looks like another. Redirects only within the same host. The list's website sees the VPN's address and the time.
+- **Trust.** The lists are not signed. A list can only block, hide, or take back its own rules; it cannot redirect or rewrite, or touch Nameless's own rules, which are separate lists. Not the right title, far too short, or half the rules gone: thrown away. The rules in use stay until new ones have compiled.
+- **Conversion** is in Rust. Two faults of adblock-rust's converter are corrected: a rule for `ads.co` also blocked `ads.com`, and a separator inside a pattern never matched. A panic is caught, which is why the engine now unwinds instead of aborting; a panic elsewhere still ends the process.
+- **Left out.** Hiding rules for every site (tens of thousands of selectors on each page, and WebKit has no exceptions for them), so an empty space can remain where an ad was. Also scripts, redirects and CNAME uncloaking, which WebKit does not offer.
+- **The switch** turns blocking off for one site and everything below it, until New Session or quit. Nameless's own rules stay on.
+- WebKit does not say what it blocked, so no number is shown.
+
+Measured 15 Dec 2026: 120,727 of about 138,000 filters in use, 2.4 s to compile once per update, nothing at launch, 46 MB on disk. Eight real sites load with none of 15 large ad and tracking companies contacted (`LiveListTests`).

@@ -26,6 +26,7 @@ struct BrowserWindow: View {
                 TabStrip(model: model)
                 // Always visible: never moved into a toolbar overflow menu.
                 ZoomButton(controller: activeController)
+                ShieldButton(model: model)
                 BookmarksButton(model: model)
                 DownloadsButton(center: model.downloads)
                 GuardianBadge(state: model.guardianState, isFakeTunnel: harnessBanner != nil)

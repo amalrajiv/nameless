@@ -49,7 +49,8 @@ Status values:
 |---|---|---|
 | NET-08 | Logic built (by construction) | No code path loads content without the gate; help text not written |
 | ISO-05 | Partial | New Session (⇧⌘N) destroys every capsule; idle wipe, lock and panic shortcut not built |
-| CS-01, CS-02 | Not started | Phase 4 |
+| CS-01 | Partial | EasyList and EasyPrivacy through adblock-rust, per-site switch for the session (D-034). `TrackerBlockingTests`: no request of any kind, WebSocket and beacon included, reaches a listed host. `LiveListTests`: eight real sites. Missing: the privacy-test-pages run, a packet capture |
+| CS-02 | Partial | Fetched only through the verified tunnel; a bad update keeps the old rules (`TrackerShieldTests`); no list in the app bundle; attribution in Settings. Missing: a libFuzzer target (3,000 random lines in `filters_tests.rs` so far), a capture of the fetch |
 | CS-04 | Partial | Lockdown removes WebTransport (Q8 to confirm); prefetch and WebAuthn not handled |
 | CS-06 | Not started | |
 | UI-01 | Partial | Committed origin only, punycode for non-ASCII, percent-encoded for undecodable hosts, userinfo hidden, IPv6 bracketed, lock / warning icon, IDN badge; fuzz corpus in `OriginDisplayFuzzTests`. The page shown follows the selected tab (fixed 14 Dec 2026: the address changed but the first tab's page stayed). Missing: registrable-domain emphasis (needs the Public Suffix List) |

@@ -50,10 +50,10 @@ struct PageRequestTests {
                 scope: .offlineHarness(scheme: StringSchemeHandler.scheme),
                 schemeHandlers: [StringSchemeHandler.scheme: Pages()]
             )
-            window = NSWindow(contentRect: CGRect(x: 40, y: 40, width: 500, height: 400), styleMask: [.titled], backing: .buffered, defer: false)
+            // Never shown: the events go straight to the web view, and the user may be working.
+            window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 500, height: 400), styleMask: [.borderless], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
             window.contentView = tab.webView
-            window.orderFrontRegardless()
             tab.load(URL(string: "\(StringSchemeHandler.scheme)://test/\(path)")!)
             try await wait { self.tab.committedURL != nil && !self.tab.title.isEmpty }
         }

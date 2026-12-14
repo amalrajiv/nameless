@@ -28,6 +28,7 @@ struct NamelessApp: App {
             ScrollView {
                 VStack(spacing: 20) {
                     ProtectionSetupView(model: model)
+                    ShieldSettings(model: model)
                     SearchSettings(model: model)
                 }
                 .padding(20)

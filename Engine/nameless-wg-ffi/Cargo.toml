@@ -20,10 +20,13 @@ smoltcp = { version = "=0.14.0", default-features = false, features = [
     "std", "medium-ip", "proto-ipv4", "proto-ipv6", "socket-tcp", "socket-udp", "socket-tcp-cubic",
 ] }
 
+# Ad and tracker lists to WebKit content rules (MPL-2.0, from Brave). Conversion only.
+adblock = { version = "=0.13.7", default-features = false, features = ["content-blocking", "full-regex-handling", "embedded-domain-resolver"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+
+# Unwinding, so that a panic while converting a list is caught (src/filters.rs). Everywhere else it
+# ends the process as before: Rust does not let a panic leave an `extern "C"` function.
 [profile.release]
-panic = "abort"
 lto = true
 codegen-units = 1
-
-[profile.dev]
-panic = "abort"
