@@ -1,4 +1,5 @@
 import AppKit
+import AppTunnel
 import Foundation
 import Network
 import Observation
@@ -16,7 +17,7 @@ import WebKit
 struct TabEnvironment {
     var scope: NavigationScope = .production
     var schemeHandlers: [String: any WKURLSchemeHandler] = [:]
-    var prepareStore: ((WKWebsiteDataStore) -> Void)?
+    var prepareStore: ((WKWebsiteDataStore) throws -> Void)?
     var homeURL: URL?
     /// DEBUG harness only: run without content rules, as the control for rule tests.
     var disableContentRules = false
@@ -66,8 +67,10 @@ final class BrowserModel {
     private let guardian: NetworkGuardian
     private let registry: CapsuleRegistry
     private let environment: TabEnvironment
-    /// The VPN setup and control surface. `nil` in the offline harness.
+    let mode: ProtectionMode
+    /// Setup and controls for the mode in use; the other one is `nil`. In the harness both are.
     let tunnelSetup: TunnelSetup?
+    let appTunnelSetup: AppTunnelSetup?
     /// Compiled content rules. No tab is created until they are ready (fail-closed).
     let contentShield = ContentShield()
     private(set) var contentShieldFailed = false
@@ -77,7 +80,10 @@ final class BrowserModel {
     private var pathMonitor: NWPathMonitor?
     private var workspaceObservers: [NSObjectProtocol] = []
 
-    init(guardian: NetworkGuardian, environment: TabEnvironment = .production, tunnelSetup: TunnelSetup? = nil) {
+    init(guardian: NetworkGuardian, environment: TabEnvironment = .production,
+         tunnelSetup: TunnelSetup? = nil, appTunnelSetup: AppTunnelSetup? = nil) {
+        mode = tunnelSetup == nil ? .namelessOnly : .wholeMac
+        self.appTunnelSetup = appTunnelSetup
         self.guardian = guardian
         self.environment = environment
         self.tunnelSetup = tunnelSetup
@@ -85,10 +91,35 @@ final class BrowserModel {
         newTab()
     }
 
-    /// Production wiring: all six NET-02 checks use real evidence — VPN status, configuration
-    /// read-back and handshake age from the system and the extension (a–c), Mullvad's exit check over
-    /// IPv4 and IPv6 (d, e), and a TCP probe forced onto the physical interface (f).
+    /// Production wiring. Both modes answer all six NET-02 checks with real evidence.
     static func makeProduction() -> BrowserModel {
+        switch ProtectionMode.current {
+        case .namelessOnly: return makeNamelessOnly()
+        case .wholeMac: return makeWholeMac()
+        }
+    }
+
+    /// The tunnel is inside the app: every web view's store is confined to its private proxy, and
+    /// the checks ask through it (D-024).
+    private static func makeNamelessOnly() -> BrowserModel {
+        let setup = AppTunnelSetup()
+        var environment = TabEnvironment.production
+        environment.prepareStore = { [setup] in try setup.confine($0) }
+        return BrowserModel(
+            guardian: NetworkGuardian(
+                tunnel: AppTunnelStatusSource(tunnel: setup.tunnel),
+                exitVerifier: AppTunnelExitVerifier(tunnel: setup.tunnel),
+                physicalProbe: ProxyBypassProbe(tunnel: setup.tunnel)
+            ),
+            environment: environment,
+            appTunnelSetup: setup
+        )
+    }
+
+    /// The system VPN: VPN status, configuration read-back and handshake age from the system and the
+    /// extension (a-c), Mullvad's exit check over IPv4 and IPv6 (d, e), and a probe forced onto the
+    /// physical interface (f).
+    private static func makeWholeMac() -> BrowserModel {
         let setup = TunnelSetup()
         return BrowserModel(
             guardian: NetworkGuardian(
@@ -122,6 +153,7 @@ final class BrowserModel {
         tasks.append(Task.detached {
             await guardian.runPeriodicVerification(every: .seconds(60))
         })
+        await appTunnelSetup?.load()
         #if DEBUG
         openDebugAddresses()
         #endif
@@ -254,20 +286,23 @@ final class BrowserModel {
 
     private func observeSystemEvents() {
         // NET-02: any VPN status change closes the gate until it is re-verified.
-        tunnelSetup?.onStatusChange = { [guardian] in
+        let tunnelChanged: () -> Void = { [guardian] in
             Task {
                 await guardian.invalidate(.tunnelStatusChanged)
                 await guardian.refreshUntilHandshake()
             }
         }
+        tunnelSetup?.onStatusChange = tunnelChanged
+        appTunnelSetup?.onStatusChange = tunnelChanged
         let center = NSWorkspace.shared.notificationCenter
         let guardian = self.guardian
         workspaceObservers.append(center.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { _ in
             Task { await guardian.invalidate(.systemWillSleep) }
         })
-        workspaceObservers.append(center.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { _ in
+        workspaceObservers.append(center.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [tunnel = appTunnelSetup?.tunnel] _ in
             Task {
                 await guardian.invalidate(.systemDidWake)
+                tunnel?.wake()
                 await guardian.refreshUntilHandshake()
             }
         })

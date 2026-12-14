@@ -1,8 +1,13 @@
 # Nameless
 
-A security-first, always-private macOS browser built with SwiftUI and WebKit, behind a mandatory, OS-enforced Mullvad-compatible WireGuard tunnel.
+A security-first, always-private macOS browser built with SwiftUI and WebKit. Pages load only through a Mullvad WireGuard tunnel: until the tunnel is verified, Nameless creates no web view at all.
 
-**Status: Phase 0, pre-alpha. It does not browse.** No tunnel exists yet, so the Network Guardian keeps the gate closed, and the app never creates a web view or website data store. That is the intended fail-closed behaviour.
+**Status: pre-alpha, for development and testing.** It browses, but it has had no independent review, and downloads are refused.
+
+The tunnel has two modes, chosen in Settings:
+
+- **Only Nameless** (default): the tunnel runs inside the app, and other apps use the normal connection. Nameless enforces this itself. macOS does not stop a request that gets around it, and macOS's own certificate checks are not covered ([D-024](docs/DECISIONS.md)).
+- **This whole Mac**: a system VPN extension carries all traffic, and macOS enforces it. This is the stronger mode.
 
 Nameless does not claim anonymity, untraceability or protection from a compromised Mac. See [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md).
 

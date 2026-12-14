@@ -10,6 +10,8 @@
 //! Safety: every pointer is checked for null; lengths are bounded by the caller-supplied
 //! capacities. Panics abort the extension (`panic = "abort"`) rather than unwinding into Swift.
 
+mod netstack;
+
 use std::collections::VecDeque;
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
 use std::sync::Arc;

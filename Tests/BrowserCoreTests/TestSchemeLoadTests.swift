@@ -76,3 +76,35 @@ struct RequestedHTTPTests {
     }
 }
 
+@Suite("A page refused while the gate was closed")
+@MainActor
+struct ResumeAfterGateTests {
+    @Test func loadsOnceTheGateReopensAndNotBefore() async throws {
+        let fake = FakeTunnel()
+        let guardian = NetworkGuardian.withFake(fake)
+        let registry = CapsuleRegistry(latch: guardian.latch)
+        registry.apply(await guardian.refresh())
+        let capsule = registry.makeCapsule()
+        let tab = try BrowserTabController(
+            capsule: capsule, latch: guardian.latch, ruleLists: [],
+            scope: .offlineHarness(scheme: StringSchemeHandler.scheme),
+            schemeHandlers: [StringSchemeHandler.scheme: StringSchemeHandler()]
+        )
+        fake.update { $0.status = .disconnected }
+        registry.apply(await guardian.refresh())
+        let url = URL(string: "\(StringSchemeHandler.scheme)://test/index.html")!
+        #expect(tab.load(url) != .allow)
+        #expect(tab.failure != nil && tab.committedURL == nil)
+        #expect(!tab.resumeIfAllowed(), "the gate is still closed")
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(tab.committedURL == nil)
+
+        fake.update { $0.status = .connected }
+        registry.apply(await guardian.refresh())
+        capsule.requireReverification()
+        try capsule.activate()
+        #expect(tab.resumeIfAllowed())
+        for _ in 0..<100 where tab.title != "Scheme OK" { try await Task.sleep(for: .milliseconds(50)) }
+        #expect(tab.committedURL == url && tab.failure == nil)
+    }
+}

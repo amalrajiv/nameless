@@ -54,12 +54,13 @@ public enum WebViewFactory {
     /// Activates the capsule (which requires a valid `GatePass`) and creates its web view.
     /// Throws without creating any WebKit object if the gate is closed.
     /// - Parameter prepareStore: runs on the capsule's store before any web view uses it, e.g. to
-    ///   set a proxy (which must never change on a live store, TOR-02). Production passes `nil`.
+    ///   set a proxy (which must never change on a live store, TOR-02). Nameless-only mode confines the
+    ///   store to its private proxy here; if that throws, no web view is created.
     public static func makeWebView(
         for capsule: Capsule,
         ruleLists: [WKContentRuleList],
         schemeHandlers: [String: any WKURLSchemeHandler] = [:],
-        prepareStore: ((WKWebsiteDataStore) -> Void)? = nil
+        prepareStore: ((WKWebsiteDataStore) throws -> Void)? = nil
     ) throws -> WKWebView {
         let store: WKWebsiteDataStore
         do {
@@ -68,7 +69,7 @@ public enum WebViewFactory {
             SecurityLog.record(.webViewCreationRefused)
             throw FactoryError.gateClosed
         }
-        prepareStore?(store)
+        try prepareStore?(store)
         return makeWebView(configuration: makeConfiguration(store: store, ruleLists: ruleLists, schemeHandlers: schemeHandlers))
     }
 

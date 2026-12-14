@@ -58,7 +58,7 @@ public final class BrowserTabController: NSObject {
         ruleLists: [WKContentRuleList],
         scope: NavigationScope = .production,
         schemeHandlers: [String: any WKURLSchemeHandler] = [:],
-        prepareStore: ((WKWebsiteDataStore) -> Void)? = nil
+        prepareStore: ((WKWebsiteDataStore) throws -> Void)? = nil
     ) throws {
         self.capsule = capsule
         self.latch = latch
@@ -163,6 +163,11 @@ public final class BrowserTabController: NSObject {
         isSuspended = false
         webView.setAllMediaPlaybackSuspended(false)
         webView.isHidden = false
+        // A first page refused only because the gate was closed at that moment: load it now, like an
+        // address typed while waiting. Never over a page already shown, and never any other refusal.
+        if committedURL == nil, failure == .blocked(.gateClosed) || failure == .blocked(.capsuleNotActive), let url = failedURL {
+            load(url)
+        }
         return true
     }
 

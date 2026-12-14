@@ -3,6 +3,8 @@
 com.apple.security.app-sandbox
 com.apple.security.network.client
 com.apple.security.files.user-selected.read-write
+# Nameless-only mode: the private proxy on 127.0.0.1 (D-024). Never listens on another address.
+com.apple.security.network.server
 # Added with the System Extension (blocked on docs/PREREQUISITES.md B1/B2):
 com.apple.developer.networking.networkextension
 com.apple.developer.system-extension.install

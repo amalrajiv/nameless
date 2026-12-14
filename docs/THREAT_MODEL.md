@@ -41,6 +41,21 @@ Method: STRIDE on flows that cross a trust boundary; LINDDUN GO from three obser
 | F9 | Networking process → TLS challenge | Failed `SecTrust` evaluation cancels; deprecated TLS refused; no `.useCredential` for a failed trust | `TrustDecisionTests` + code review |
 | F10 | App → logs | Event codes only; no URL, host, title, filename or IP at any privacy level | `scripts/lint-logging.sh`; Q26 manual |
 
+## Nameless-only mode (default since 14 December 2026, D-024)
+
+The tunnel is inside the app and macOS enforces nothing. Compared with whole-Mac mode:
+
+| Threat | Nameless-only mode |
+|---|---|
+| A WebKit feature or bug that ignores the proxy | **Leaks the real address, with no warning.** Not seen in any check so far ([S1](experiments/S1.md), [NAMELESS_ONLY](experiments/NAMELESS_ONLY.md)) |
+| A compromised WebKit process opening its own connection | **Leaks.** In whole-Mac mode it would go through the tunnel |
+| macOS services acting for a page (`trustd` certificate checks) | Normal connection; can reveal a certificate or its issuer |
+| Tunnel down, relay unreachable, proxy lost | Nothing loads: the proxy has no other way out, and the gate closes |
+| Local DNS | Not used: names are resolved inside the tunnel |
+| DNS rebinding to a private address | Refused after resolution |
+| Another program on this Mac using the proxy | Needs the per-launch password; the proxy answers only on 127.0.0.1 |
+| A program running as the same user reading the key | Kept in the data-protection keychain, for Nameless only; also in the app's memory while connected (D-027) |
+
 ## Development-only components
 
 | ID | Component | Risk | Invariant | Check |

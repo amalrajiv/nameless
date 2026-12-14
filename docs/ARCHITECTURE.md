@@ -2,7 +2,31 @@
 
 Normative source: *Nameless — Security Architecture, Product Requirements & Claude Build Handoff*, v2.0 (2 December 2026), referred to below as "the spec". Section numbers refer to it. Where this file and the spec disagree, the spec wins and this file is a bug.
 
-## The one idea to keep in mind
+## Two modes
+
+Nameless runs in one of two modes, chosen in Settings and fixed until it reopens (`ProtectionMode`):
+
+- **Only Nameless** (default, [D-024](DECISIONS.md)). WireGuard and a TCP/IP stack run inside the app (`Sources/AppTunnel`). WebKit's data stores are confined to a private SOCKS5 proxy on 127.0.0.1, which has no way out except that tunnel. **macOS enforces nothing here**: this mode departs from the spec, by the owner's decision.
+- **This whole Mac.** The system VPN that the spec describes.
+
+The gate, capsules, content rules and tabs are the same in both. The rest of this page describes whole-Mac mode unless it says otherwise.
+
+```mermaid
+flowchart LR
+  subgraph App[Nameless.app]
+    Proxy[Private SOCKS5 proxy<br/>127.0.0.1, password, no fallback]
+    Stack[DNS client and TCP/IP stack<br/>smoltcp]
+    WG[WireGuard<br/>GotaTun]
+    Proxy --> Stack --> WG
+  end
+  Net[WebKit Networking process] -- every connection, by host name --> Proxy
+  Guardian[Network Guardian checks] --> Proxy
+  WG -- one UDP socket --> Relay[Mullvad relay]
+  Others[Other apps, macOS services] -- normal connection --> Internet
+  Relay --> Internet
+```
+
+## The one idea to keep in mind (whole-Mac mode)
 
 Web traffic never passes through Nameless.app. WebKit's Networking process opens the sockets, the kernel routes them into the tunnel, and the packet-tunnel System Extension carries them to Mullvad (spec §8.2). So:
 

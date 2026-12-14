@@ -84,7 +84,7 @@ struct BrowserWindow: View {
                 feedback: model.contentShieldFailed
                     ? "Nameless's content rules failed to load, so no page can be opened. Quit and reopen Nameless."
                     : model.addressFeedback,
-                tunnelSetup: model.tunnelSetup
+                model: model
             )
         }
     }
@@ -294,7 +294,7 @@ struct GuardianBadge: View {
 struct GateBlockedView: View {
     let state: GuardianState
     let feedback: String?
-    var tunnelSetup: TunnelSetup? = nil
+    let model: BrowserModel
 
     var body: some View {
         ScrollView {
@@ -316,8 +316,8 @@ struct GateBlockedView: View {
                     Text(feedback).foregroundStyle(.secondary)
                 }
 
-                if let tunnelSetup {
-                    TunnelSetupView(setup: tunnelSetup)
+                if model.tunnelSetup != nil || model.appTunnelSetup != nil {
+                    ProtectionSetupView(model: model)
                 }
 
                 Divider()
@@ -451,6 +451,23 @@ struct DelayedConfirmation: View {
 
 struct WebViewHost: NSViewRepresentable {
     let webView: WKWebView
-    func makeNSView(context: Context) -> WKWebView { webView }
-    func updateNSView(_ nsView: WKWebView, context: Context) {}
+
+    func makeNSView(context: Context) -> NSView {
+        let container = NSView()
+        show(in: container)
+        return container
+    }
+
+    /// Runs when the selected tab changes. SwiftUI keeps the view from `makeNSView`, so returning the
+    /// web view itself there left the first tab's page on screen under every other tab's address
+    /// (UI-01; found 14 Dec 2026).
+    func updateNSView(_ container: NSView, context: Context) { show(in: container) }
+
+    private func show(in container: NSView) {
+        guard container.subviews != [webView] else { return }
+        container.subviews.forEach { $0.removeFromSuperview() }
+        webView.frame = container.bounds
+        webView.autoresizingMask = [.width, .height]
+        container.addSubview(webView)
+    }
 }

@@ -1,6 +1,6 @@
 # Design: tunnel only Nameless, not the whole Mac
 
-Status: **Proposed, blocked by S3** (D-024). S1 passed; S3 failed: a source-app content filter cannot confine WebKit, so G2 is not met as designed. Nothing here is built. It changes spec v2.0's core enforcement model (NET-01, NET-04, §8.2), so the spec needs amending before it replaces the current design.
+Status: **Built 14 December 2026, without the content filter** (option D below), by the owner's decision after S3 failed. See D-024 and D-027 for what was built and what is lost, and [NAMELESS_ONLY](../experiments/NAMELESS_ONLY.md) for the measurements. The rest of this document is the original proposal, kept as written: the content filter (4.3), the helper process (4.1) and the removal of the packet-tunnel extension (4.6) did not happen.
 Date: 13 December 2026.
 
 ## 1. Why

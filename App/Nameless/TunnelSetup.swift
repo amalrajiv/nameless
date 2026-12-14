@@ -169,7 +169,6 @@ struct TunnelSetupView: View {
 
             #if DEBUG
             FailClosedSelfTestView(test: FailClosedSelfTest(setup: setup))
-            DiskTraceAuditView()
             #endif
         }
         .padding(16)

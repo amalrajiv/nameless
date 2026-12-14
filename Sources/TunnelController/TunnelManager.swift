@@ -43,50 +43,30 @@ public final class TunnelManager {
 
     // MARK: Configuration import (memory only)
 
-    public struct ImportedConfigurationSummary: Sendable, Hashable, Codable {
-        public let relayEndpoint: String
-        public let relayKeyFingerprint: String
-        public let dnsServers: [String]
-        public let ipv6ThroughTunnel: Bool
-    }
-
-    public enum ImportError: Error, Sendable, Equatable {
-        case invalid(String)
-        case policy([TunnelPolicy.Violation])
-        case unreadable
-    }
+    public typealias ImportedConfigurationSummary = ConfigurationSummary
+    public typealias ImportError = ConfigurationImportError
 
     /// Validates and keeps a configuration in memory. Returns a key-free summary.
     @discardableResult
     public func importConfiguration(_ text: String) throws(ImportError) -> ImportedConfigurationSummary {
         configurationText = nil
         importedSummary = nil
-        let config: WireGuardConfiguration
-        do { config = try WireGuardConfigParser.parse(text) } catch { throw .invalid(error.userMessage) }
-        let violations = TunnelPolicy.violations(of: config)
-        guard violations.isEmpty else { throw .policy(violations) }
-        let plan = TunnelNetworkPlan(config: config)
-        let summary = ImportedConfigurationSummary(
-            relayEndpoint: config.peer.endpoint.description,
-            relayKeyFingerprint: config.peer.publicKey.publicFingerprint,
-            dnsServers: plan.dnsServers,
-            ipv6ThroughTunnel: !plan.dropsIPv6
-        )
-        configurationText = text
-        importedSummary = summary
-        return summary
+        return keep(try VettedConfiguration(text))
     }
 
     /// Reads a user-chosen file once (security-scoped) and imports it.
     @discardableResult
     public func importConfiguration(fileAt url: URL) throws(ImportError) -> ImportedConfigurationSummary {
-        let scoped = url.startAccessingSecurityScopedResource()
-        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size <= WireGuardConfigParser.maxSize,
-              let data = try? Data(contentsOf: url), let text = String(data: data, encoding: .utf8) else {
-            throw .unreadable
-        }
-        return try importConfiguration(text)
+        configurationText = nil
+        importedSummary = nil
+        return keep(try VettedConfiguration(fileAt: url))
+    }
+
+    private func keep(_ vetted: VettedConfiguration) -> ImportedConfigurationSummary {
+        let summary = vetted.summary
+        configurationText = vetted.text
+        importedSummary = summary
+        return summary
     }
 
     /// Forgets the configuration everywhere: the app's memory and summary, and — when the tunnel is

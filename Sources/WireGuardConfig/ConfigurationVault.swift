@@ -1,8 +1,7 @@
 public import Foundation
 import Security
-import WireGuardConfig
 
-/// Where the tunnel extension keeps the WireGuard configuration (and its private key) between
+/// Where the tunnel keeps the WireGuard configuration (and its private key) between
 /// starts (NET-07). Abstracted so the start-up decision can be unit-tested without a keychain.
 public protocol ConfigurationStore: Sendable {
     func load() throws -> String?
@@ -10,20 +9,28 @@ public protocol ConfigurationStore: Sendable {
     func delete() throws
 }
 
-/// Stores the configuration as a generic-password item in the keychain of the extension's process.
+/// Stores the configuration as a generic-password item.
 ///
-/// The packet-tunnel System Extension runs as root in a global context, so its default keychain is
+/// **Whole-Mac mode** (`.extensionSystemKeychain`): the packet-tunnel System Extension runs as root in a global context, so its default keychain is
 /// the file-based **System keychain** (`/Library/Keychains/System.keychain`): encrypted at rest,
 /// root-owned, and the item's access list trusts only the creating (signed) extension. The app
 /// never reads it: it cannot (spec §8.11, DTS forum 133933), and it does not need to.
 ///
 /// Limitation: root can read it, and the key is in the extension's memory while the tunnel is up
 /// (spec NET-07 limitations).
+///
+/// **Nameless-only mode** (`.appKeychain`): the app itself runs the tunnel, so the item is in the
+/// user's data-protection keychain, readable only by apps signed with Nameless's identity, only
+/// while the Mac is unlocked, and never synced or restored to another Mac (D-027).
 public struct KeychainConfigurationVault: ConfigurationStore {
+    public enum Place: Sendable { case extensionSystemKeychain, appKeychain }
+
     public static let service = "app.nameless.tunnel.wireguard-configuration"
     public static let account = "active"
 
-    public init() {}
+    private let place: Place
+
+    public init(_ place: Place = .extensionSystemKeychain) { self.place = place }
 
     public enum VaultError: Error, Equatable {
         case status(OSStatus)
@@ -35,9 +42,8 @@ public struct KeychainConfigurationVault: ConfigurationStore {
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: Self.service,
             kSecAttrAccount as String: Self.account,
-            // File-based keychain (the System keychain for this root process), not the
-            // per-user data-protection keychain.
-            kSecUseDataProtectionKeychain as String: false,
+            // false: the file-based keychain, which is the System keychain for the root extension.
+            kSecUseDataProtectionKeychain as String: place == .appKeychain,
         ]
     }
 
@@ -61,6 +67,7 @@ public struct KeychainConfigurationVault: ConfigurationStore {
         var add = baseQuery
         add[kSecValueData as String] = data
         add[kSecAttrLabel as String] = "Nameless WireGuard configuration"
+        if place == .appKeychain { add[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly }
         let status = SecItemAdd(add as CFDictionary, nil)
         guard status == errSecSuccess else { throw VaultError.status(status) }
     }

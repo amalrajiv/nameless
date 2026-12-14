@@ -1,6 +1,6 @@
 public import Foundation
 public import NetworkGuardian
-import Network
+public import Network
 
 /// NET-02 (f): can anything reach the internet **outside** the tunnel?
 ///
@@ -166,7 +166,8 @@ public struct MullvadExitVerifier: ExitVerifier {
 
     private let session: URLSession
 
-    public init(timeout: TimeInterval = 6) {
+    /// - Parameter proxy: Nameless-only mode sends the check through its private proxy.
+    public init(timeout: TimeInterval = 6, proxy: ProxyConfiguration? = nil) {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = timeout
         configuration.timeoutIntervalForResource = timeout
@@ -175,6 +176,7 @@ public struct MullvadExitVerifier: ExitVerifier {
         configuration.urlCache = nil
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
         configuration.waitsForConnectivity = false
+        if let proxy { configuration.proxyConfigurations = [proxy] }
         session = URLSession(configuration: configuration)
     }
 

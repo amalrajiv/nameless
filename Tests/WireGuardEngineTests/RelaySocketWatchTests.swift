@@ -1,5 +1,5 @@
 import Testing
-@testable import TunnelProviderKit
+import WireGuardEngine
 
 @Suite("When to replace the relay socket (NET-05)")
 struct RelaySocketWatchTests {

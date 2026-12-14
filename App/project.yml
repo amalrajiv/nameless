@@ -38,6 +38,10 @@ targets:
       - package: NamelessKit
         product: TunnelController
       - package: NamelessKit
+        product: AppTunnel
+      - package: NamelessKit
+        product: WireGuardConfig
+      - package: NamelessKit
         product: ContentShield
       - package: NamelessKit
         product: BrowserCore
@@ -65,11 +69,15 @@ targets:
       properties:
         com.apple.security.app-sandbox: true
         com.apple.security.network.client: true
+        # Nameless-only mode: the private proxy listens on 127.0.0.1 (D-024).
+        com.apple.security.network.server: true
         com.apple.security.files.user-selected.read-write: true
         # NET-01: install and control the packet-tunnel System Extension. Needs team signing.
         com.apple.developer.system-extension.install: true
         com.apple.developer.networking.networkextension: [packet-tunnel-provider]
         com.apple.security.application-groups: [$(TeamIdentifierPrefix)app.nameless.NamelessBrowser]
+        # Nameless-only mode keeps the WireGuard configuration in the data-protection keychain (D-027).
+        keychain-access-groups: [$(AppIdentifierPrefix)app.nameless.NamelessBrowser]
     settings:
       base:
         # app.nameless.Nameless is already registered by another developer (found 13 Dec 2026).
@@ -92,8 +100,8 @@ targets:
       properties:
         CFBundleDisplayName: Nameless Tunnel
         CFBundlePackageType: $(PRODUCT_BUNDLE_PACKAGE_TYPE)
-        CFBundleShortVersionString: "0.1.6"
-        CFBundleVersion: "7"
+        CFBundleShortVersionString: "0.1.7"
+        CFBundleVersion: "8"
         LSMinimumSystemVersion: "27.0"
         NSSystemExtensionUsageDescription: Carries all of this Mac's traffic through your Mullvad WireGuard relay so Nameless never browses on your normal connection.
         NetworkExtension:
@@ -251,6 +259,10 @@ targets:
         product: GuardianTestSupport
       - package: NamelessKit
         product: TunnelController
+      - package: NamelessKit
+        product: AppTunnel
+      - package: NamelessKit
+        product: WireGuardConfig
       - package: NamelessKit
         product: ContentShield
     info:

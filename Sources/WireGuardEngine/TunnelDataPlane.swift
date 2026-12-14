@@ -153,21 +153,21 @@ struct IPPacketInfo {
 }
 
 /// CS-03 layer 3: destinations no web content (or anything else) may reach through Nameless's tunnel.
-struct DestinationFilter {
+public struct DestinationFilter: Sendable {
     static let blockedRanges: [IPRange] = [
         "0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12",
         "192.168.0.0/16", "224.0.0.0/4", "240.0.0.0/4",
-        "::/128", "::1/128", "fc00::/7", "fe80::/10", "ff00::/8",
+        "::/128", "::1/128", "::ffff:0.0.0.0/96", "64:ff9b::/96", "fc00::/7", "fe80::/10", "ff00::/8",
     ].compactMap(IPRange.init)
 
     /// In-tunnel services that live inside blocked ranges (Mullvad resolver and gateway).
     let allowed: Set<IPAddress>
 
-    init(allowed: [IPAddress]) {
+    public init(allowed: [IPAddress]) {
         self.allowed = Set(allowed)
     }
 
-    func blocks(_ destination: IPAddress) -> Bool {
+    public func blocks(_ destination: IPAddress) -> Bool {
         if allowed.contains(destination) { return false }
         return Self.blockedRanges.contains { $0.contains(destination) }
     }

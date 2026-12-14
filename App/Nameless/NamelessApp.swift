@@ -25,12 +25,10 @@ struct NamelessApp: App {
 
         // Nameless → Settings… (⌘,): the VPN panel stays reachable while browsing.
         Settings {
-            if let setup = model.tunnelSetup {
-                ScrollView {
-                    TunnelSetupView(setup: setup).padding(20)
-                }
-                .frame(width: 620, height: 640)
+            ScrollView {
+                ProtectionSetupView(model: model).padding(20)
             }
+            .frame(width: 620, height: 640)
         }
         .commands {
             CommandGroup(replacing: .newItem) {

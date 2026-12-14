@@ -38,4 +38,37 @@ NWGResult nwg_tunnel_force_handshake(NWGTunnel *_Nullable tunnel, uint8_t *_Null
 int64_t nwg_tunnel_handshake_age_ms(const NWGTunnel *_Nullable tunnel);
 void nwg_tunnel_reset(NWGTunnel *_Nullable tunnel);
 
+// ---- Userspace TCP/IP stack (src/netstack.rs), for the Nameless-only mode. Same threading rule. ----
+#include <stdbool.h>
+
+typedef struct NWGStack NWGStack;
+
+enum {
+    NWG_TCP_CONNECTING = 0,
+    NWG_TCP_OPEN = 1,           // includes data still to be read
+    NWG_TCP_PEER_FINISHED = 2,  // the peer sent everything and it has been read
+    NWG_TCP_CLOSED = 3,         // refused, reset, timed out, finished on both sides, or unknown id
+};
+
+// v4: 4 raw bytes, v6: 16 raw bytes; one may be NULL. seed must be random. NULL on bad input.
+NWGStack *_Nullable nwg_stack_new(const uint8_t *_Nullable v4, const uint8_t *_Nullable v6, uint16_t mtu, uint64_t seed);
+void nwg_stack_free(NWGStack *_Nullable stack);
+bool nwg_stack_input(NWGStack *_Nullable stack, const uint8_t *_Nullable packet, size_t len);
+int64_t nwg_stack_poll(NWGStack *_Nullable stack, int64_t now_ms);  // ms until the next call, -1 = only on new work
+size_t nwg_stack_output(NWGStack *_Nullable stack, uint8_t *_Nullable out, size_t cap);
+uint32_t nwg_stack_tcp_connect(NWGStack *_Nullable stack, const uint8_t *_Nullable ip, size_t ip_len, uint16_t port);
+uint32_t nwg_stack_tcp_listen(NWGStack *_Nullable stack, uint16_t port);  // tests only
+uint32_t nwg_stack_tcp_state(NWGStack *_Nullable stack, uint32_t id);
+size_t nwg_stack_tcp_send(NWGStack *_Nullable stack, uint32_t id, const uint8_t *_Nullable data, size_t len);
+size_t nwg_stack_tcp_recv(NWGStack *_Nullable stack, uint32_t id, uint8_t *_Nullable out, size_t cap);
+void nwg_stack_tcp_finish(NWGStack *_Nullable stack, uint32_t id);
+void nwg_stack_tcp_release(NWGStack *_Nullable stack, uint32_t id, bool reset);
+uint32_t nwg_stack_udp_open(NWGStack *_Nullable stack, uint16_t port);  // 0 = a fresh port
+bool nwg_stack_udp_send(NWGStack *_Nullable stack, uint32_t id, const uint8_t *_Nullable ip, size_t ip_len,
+                        uint16_t port, const uint8_t *_Nullable data, size_t len);
+size_t nwg_stack_udp_recv(NWGStack *_Nullable stack, uint32_t id, uint8_t *_Nullable out, size_t cap,
+                          uint8_t *_Nullable from_ip, size_t *_Nullable from_ip_len, uint16_t *_Nullable from_port);
+void nwg_stack_udp_close(NWGStack *_Nullable stack, uint32_t id);
+size_t nwg_stack_socket_count(NWGStack *_Nullable stack);
+
 #endif

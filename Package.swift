@@ -24,6 +24,7 @@ let package = Package(
         .library(name: "WireGuardConfig", targets: ["WireGuardConfig"]),
         .library(name: "WireGuardEngine", targets: ["WireGuardEngine"]),
         .library(name: "TunnelProviderKit", targets: ["TunnelProviderKit"]),
+        .library(name: "AppTunnel", targets: ["AppTunnel"]),
         // TEST DOUBLES. Only test targets and the DEBUG offline harness may link this;
         // scripts/check-no-test-doubles.sh fails if the Nameless app does.
         .library(name: "GuardianTestSupport", targets: ["GuardianTestSupport"]),
@@ -45,6 +46,8 @@ let package = Package(
         .target(name: "WireGuardEngine", dependencies: ["NamelessWGFFI", "WireGuardConfig"], swiftSettings: strictSettings),
         // The packet-tunnel provider shared by the product extension (and later the lab).
         .target(name: "TunnelProviderKit", dependencies: ["WireGuardConfig", "WireGuardEngine"], swiftSettings: strictSettings),
+        // Nameless-only mode (D-024): WireGuard, a TCP/IP stack and a private SOCKS5 proxy in the app.
+        .target(name: "AppTunnel", dependencies: ["WireGuardConfig", "WireGuardEngine", "NetworkGuardian", "TunnelController"], swiftSettings: strictSettings),
         .target(
             name: "BrowserCore",
             dependencies: ["NetworkGuardian", "SessionIsolation", "PermissionPolicy", "DownloadProtection", "Diagnostics", "ContentShield"],
@@ -63,6 +66,7 @@ let package = Package(
         .testTarget(name: "ContentShieldTests", dependencies: ["ContentShield"]),
         .testTarget(name: "WireGuardEngineTests", dependencies: ["WireGuardEngine", "WireGuardConfig"]),
         .testTarget(name: "TunnelProviderKitTests", dependencies: ["TunnelProviderKit", "WireGuardConfig"]),
+        .testTarget(name: "AppTunnelTests", dependencies: ["AppTunnel", "WireGuardEngine", "WireGuardConfig", "NetworkGuardian", "BrowserCore"]),
         .testTarget(name: "BrowserCoreTests", dependencies: ["BrowserCore", "NetworkGuardian", "SessionIsolation", "GuardianTestSupport"]),
     ]
 )
