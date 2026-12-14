@@ -64,6 +64,54 @@ final class BrowserModel {
 
     func focusAddressBar() { addressFocusRequests += 1 }
 
+    /// The selected tab's controller, only while browsing is allowed.
+    var activeController: BrowserTabController? {
+        guard isProtected, !contentShieldFailed, let controller = selectedTab?.controller, !controller.isSuspended else { return nil }
+        return controller
+    }
+
+    // MARK: Find on page
+
+    private(set) var isFinding = false
+    var findText = ""
+    private(set) var findFailed = false
+    private(set) var findRequests = 0
+
+    func openFind() {
+        guard activeController != nil else { return }
+        isFinding = true
+        findRequests += 1
+    }
+
+    func closeFind() {
+        isFinding = false
+        findFailed = false
+        findText = ""
+        if let webView = activeController?.webView { webView.window?.makeFirstResponder(webView) }
+    }
+
+    /// Another tab is in front: the last result was not about its page.
+    func forgetFindResult() { findFailed = false }
+
+    func findNext(backwards: Bool = false) {
+        guard let controller = activeController else { return }
+        guard isFinding, !findText.isEmpty else { return openFind() }
+        let text = findText
+        Task { findFailed = await !controller.find(text, backwards: backwards) }
+    }
+
+    func findWhileTyping(in controller: BrowserTabController) async {
+        guard !findText.isEmpty else { findFailed = false; return }
+        try? await Task.sleep(for: .milliseconds(150))
+        guard !Task.isCancelled else { return }
+        findFailed = await !controller.find(findText, restart: true)
+    }
+
+    // MARK: Search
+
+    /// `nil` when search is off. The choice is a setting, saved on this Mac; searches are not.
+    var searchEngine: SearchEngine? = SearchSetting.load() { didSet { SearchSetting.save(searchEngine) } }
+
     private let guardian: NetworkGuardian
     private let registry: CapsuleRegistry
     private let environment: TabEnvironment
@@ -210,6 +258,7 @@ final class BrowserModel {
                 }
                 if let url = tab.pendingURL {
                     tab.pendingURL = nil
+                    addressFeedback = nil // "It will open after the tunnel is verified": now it does.
                     tab.controller?.load(url)
                 }
             } catch {
@@ -247,6 +296,7 @@ final class BrowserModel {
 
     /// ISO-05 New Session: destroy every capsule, release every store, forget queued URLs.
     func newSession() {
+        closeFind()
         registry.destroyAll()
         downloads.wipe()
         externalQueue.clear()
@@ -259,7 +309,7 @@ final class BrowserModel {
     // MARK: Address bar
 
     func submitAddress(_ text: String) {
-        switch URLIntake.parseTyped(text) {
+        switch URLIntake.interpretTyped(text, engine: searchEngine) {
         case .failure(let rejection):
             addressFeedback = Self.message(for: rejection)
         case .success(let url):
@@ -278,7 +328,8 @@ final class BrowserModel {
         switch rejection {
         case .empty: return "Enter an address."
         case .unsupportedScheme: return "Only http and https addresses can be opened."
-        case .missingHost, .malformed: return "That is not a web address. Nameless has no search engine."
+        case .missingHost, .malformed: return "That is not a web address."
+        case .searchIsOff: return "That is not a web address, and search is off in Settings."
         case .containsUserInfo: return "Addresses with a user name or password are refused."
         case .tooLong: return "That address is too long."
         case .localNetworkHost: return "Local-network and loopback addresses are blocked."
@@ -328,4 +379,15 @@ final class BrowserModel {
         monitor.start(queue: DispatchQueue(label: "app.nameless.path-monitor"))
         pathMonitor = monitor
     }
+}
+
+enum SearchSetting {
+    private static let key = "nameless.search-engine.v1"
+
+    static func load() -> SearchEngine? {
+        guard let saved = UserDefaults.standard.string(forKey: key) else { return .duckDuckGo }
+        return SearchEngine(rawValue: saved) // "off", or an engine that is gone: no search
+    }
+
+    static func save(_ engine: SearchEngine?) { UserDefaults.standard.set(engine?.rawValue ?? "off", forKey: key) }
 }

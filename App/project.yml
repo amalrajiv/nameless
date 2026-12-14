@@ -286,6 +286,8 @@ targets:
         # the harness stays offline through its navigation scope and a dead per-store proxy.
         com.apple.security.app-sandbox: true
         com.apple.security.network.client: true
+        # Upload panel: the files picked there, nothing else.
+        com.apple.security.files.user-selected.read-only: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.nameless.NamelessHarness

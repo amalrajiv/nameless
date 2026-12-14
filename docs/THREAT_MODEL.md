@@ -25,7 +25,7 @@ Method: STRIDE on flows that cross a trust boundary; LINDDUN GO from three obser
 
 | ID | Flow | Boundary | Threat (STRIDE) | Invariant | Test |
 |---|---|---|---|---|---|
-| F1 | User types in the address bar → `URLIntake` | 5 internal | Tampering (spoofed scheme), Info disclosure (search suggestions) | Only `http`/`https` with a host is accepted; nothing is sent on keystrokes; the URL is queued, not loaded, while the gate is closed | `URLIntakeTests`, APP-03 idle capture (manual) |
+| F1 | User types in the address bar → `URLIntake` | 5 internal | Tampering (spoofed scheme), Info disclosure (search suggestions) | Only `http`/`https` with a host is opened; other words go to the chosen search engine, on Return only, and refused addresses never do (D-029); nothing is sent on keystrokes; the URL is queued, not loaded, while the gate is closed | `URLIntakeTests`, `SearchTests`, APP-03 idle capture (manual) |
 | F2 | External "open URL" from another app → `URLIntake` | 11 → 5 | Spoofing, confused deputy, pre-tunnel load | Same as F1; `file:`, `javascript:`, `data:`, custom schemes rejected; queued until the gate opens | `URLIntakeTests` (logic). Not reachable yet: app does not register URL types (D-009) |
 | F3 | Guardian state → UI | 5 internal | Spoofing of security state | UI shows `Protected` only from a `GatePolicy` decision over real evidence; production evidence source reports `unconfigured` | `GatePolicyTests`, `NetworkGuardianTests` |
 | F4 | Guardian → `GateLatch` → capsule/web-view creation | 5 internal | Elevation (creating WebKit before the gate) | No `WKWebsiteDataStore`/`WKWebView` without a current `GatePass`; passes die when the latch closes | `GateLatchTests`, `CapsuleTests` |
@@ -39,6 +39,8 @@ Method: STRIDE on flows that cross a trust boundary; LINDDUN GO from three obser
 | F7 | WebContent → permission delegates | Default deny; cross-origin frames denied; prompt treated as deny until the prompt UI exists | `PermissionPolicyTests` |
 | F8 | WebContent → download delegates | User confirms each download; none without a click; staging, quarantine, cleaned names, type check; never opened (D-008). One file checked live | `FilenameSanitizerTests`, `FileTypePolicyTests`, `DownloadLifecycleTests`, `DownloadTests` |
 | F9 | Networking process → TLS challenge | Failed `SecTrust` evaluation cancels; deprecated TLS refused; no `.useCredential` for a failed trust | `TrustDecisionTests` + code review |
+| F11 | WebContent → upload panel | Only after a user gesture; the panel names the site; the page gets only the files picked (D-030) | `PageRequestTests`; live 15 Dec 2026: one test file picked in the panel and sent to a practice site through the tunnel |
+| F12 | WebContent → message boxes | The page's words are cleaned, shortened and set under the site's name; other sites' frames refused; can be stopped | `PageRequestTests` |
 | F10 | App → logs | Event codes only; no URL, host, title, filename or IP at any privacy level | `scripts/lint-logging.sh`; Q26 manual |
 
 ## Nameless-only mode (default since 14 December 2026, D-024)

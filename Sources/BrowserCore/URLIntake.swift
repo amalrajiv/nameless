@@ -4,8 +4,8 @@ import Diagnostics
 /// Validates URLs typed by the user or received from other apps, and holds them until the
 /// Network Guardian's gate opens (APP-04, APP-03).
 ///
-/// Typing produces no network request: there are no search suggestions, and a non-URL entry is
-/// rejected rather than sent to a search engine (no search provider exists in v1).
+/// Typing produces no network request: there are no search suggestions. Words that are not an address
+/// go to the chosen search engine, and only when the user presses Return (`interpretTyped`).
 public enum URLIntake {
     public enum Rejection: Int, Sendable, Hashable, Error {
         case empty = 1
@@ -15,6 +15,7 @@ public enum URLIntake {
         case tooLong = 5
         case malformed = 6
         case localNetworkHost = 7
+        case searchIsOff = 8
     }
 
     public static let maxLength = 8_192

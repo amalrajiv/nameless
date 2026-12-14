@@ -44,12 +44,22 @@ public final class BrowserTabController: NSObject {
     public private(set) var pendingPermission: PermissionPrompt?
     public private(set) var pendingExternalScheme: ExternalSchemePrompt?
     public private(set) var pendingDownload: DownloadPrompt?
+    public private(set) var pendingDialog: PageDialog?
+    public private(set) var pendingUpload: UploadPrompt?
+    /// Page zoom of this tab, 1 for actual size. Not saved.
+    public private(set) var zoom: Double = 1
 
     // MARK: Per-navigation bookkeeping
 
     @ObservationIgnored private var requestedHTTP = false
     @ObservationIgnored private var trustFailureSeen = false
     @ObservationIgnored private var permissionContinuation: CheckedContinuation<Bool, Never>?
+    @ObservationIgnored private var dialogContinuation: CheckedContinuation<PageDialogAnswer, Never>?
+    @ObservationIgnored private var uploadContinuation: CheckedContinuation<[URL]?, Never>?
+    /// Message boxes shown since the tab last changed site, and whether the user has had enough.
+    @ObservationIgnored private var dialogsShown = 0
+    @ObservationIgnored private var dialogsSilenced = false
+    @ObservationIgnored private var dialogSite: SecurityOriginKey?
     @ObservationIgnored private let downloads: DownloadCenter
     @ObservationIgnored private var downloadContinuation: CheckedContinuation<URL?, Never>?
     /// The download being decided on. Only one at a time.
@@ -165,6 +175,48 @@ public final class BrowserTabController: NSObject {
         continuation.resume(returning: destination)
     }
 
+    /// The user's answer to `pendingDialog`. `silence` stops this site's message boxes in this tab.
+    public func answerDialog(id: UUID, _ answer: PageDialogAnswer, silence: Bool = false) {
+        guard pendingDialog?.id == id, let continuation = dialogContinuation else { return }
+        dialogsSilenced = silence
+        dialogContinuation = nil
+        pendingDialog = nil
+        continuation.resume(returning: answer)
+    }
+
+    /// The user's answer to `pendingUpload`: the files the page may have, or `nil` for none.
+    public func answerUpload(id: UUID, files: [URL]?) {
+        guard pendingUpload?.id == id, let continuation = uploadContinuation else { return }
+        uploadContinuation = nil
+        pendingUpload = nil
+        continuation.resume(returning: files)
+    }
+
+    // MARK: Find and zoom
+
+    /// Selects the next match and scrolls to it, starting over at the end. Returns whether there is one.
+    /// `restart` looks again from the current match, for when the user is still typing.
+    public func find(_ text: String, backwards: Bool = false, restart: Bool = false) async -> Bool {
+        guard mayProceed, !text.isEmpty else { return false }
+        if restart {
+            // Its own world: the page can neither see nor change this.
+            _ = try? await webView.evaluateJavaScript("getSelection().collapseToStart()", in: nil, contentWorld: .defaultClient)
+        }
+        let configuration = WKFindConfiguration()
+        configuration.backwards = backwards
+        configuration.wraps = true
+        configuration.caseSensitive = false
+        return (try? await webView.find(text, configuration: configuration))?.matchFound ?? false
+    }
+
+    public func zoomIn() { setZoom(PageZoom.next(after: zoom)) }
+    public func zoomOut() { setZoom(PageZoom.previous(before: zoom)) }
+    public func resetZoom() { setZoom(1) }
+    private func setZoom(_ value: Double) {
+        zoom = value
+        webView.pageZoom = value
+    }
+
     // MARK: Lifecycle
 
     /// Tunnel loss: stop everything and hide content (NET-02: target within 500 ms).
@@ -219,6 +271,8 @@ public final class BrowserTabController: NSObject {
             pendingDownload = nil
             continuation.resume(returning: nil)
         }
+        if let dialog = pendingDialog { answerDialog(id: dialog.id, .cancel, silence: dialogsSilenced) }
+        if let upload = pendingUpload { answerUpload(id: upload.id, files: nil) }
     }
 
     // MARK: Downloads (PD-02 to PD-04)
@@ -494,6 +548,12 @@ extension BrowserTabController: WKNavigationDelegate {
         loadIsUsers = false
         committedURL = webView.url
         originDisplay = OriginDisplay.make(for: webView.url, trustFailureSeen: trustFailureSeen)
+        // A page cannot get its message boxes back by reloading itself.
+        if dialogSite != topLevelOrigin() {
+            dialogSite = topLevelOrigin()
+            dialogsShown = 0
+            dialogsSilenced = false
+        }
     }
 
     public func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error) {
@@ -565,5 +625,70 @@ extension BrowserTabController: WKUIDelegate {
         initiatedBy frame: WKFrameInfo
     ) async -> WKPermissionDecision {
         await decidePermission(.geolocation, origin: origin)
+    }
+}
+
+// MARK: - Message boxes and uploads
+
+extension BrowserTabController {
+    public func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo) async {
+        _ = await showDialog(.alert, message, frame)
+    }
+
+    public func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo) async -> Bool {
+        await showDialog(.confirm, message, frame) != .cancel
+    }
+
+    public func webView(
+        _ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String, defaultText: String?, initiatedByFrame frame: WKFrameInfo
+    ) async -> String? {
+        let text = PageDialog.clean(defaultText ?? "")
+        guard case .ok(let answer) = await showDialog(.prompt(defaultText: text), prompt, frame) else { return nil }
+        return answer ?? ""
+    }
+
+    /// Shows one message box at a time, and only for the page itself: a frame from another site would
+    /// seem to speak for the page it is in, so it gets the answer "cancel" at once.
+    private func showDialog(_ kind: PageDialog.Kind, _ message: String, _ frame: WKFrameInfo) async -> PageDialogAnswer {
+        guard mayProceed, pendingDialog == nil, !dialogsSilenced,
+              let top = topLevelOrigin(), Self.originKey(frame.securityOrigin) == top else { return .cancel }
+        dialogsShown += 1
+        let dialog = PageDialog(
+            id: UUID(), kind: kind, origin: originDisplay?.summary ?? top.host,
+            message: PageDialog.clean(message), canBeSilenced: dialogsShown > 1
+        )
+        return await withCheckedContinuation { continuation in
+            dialogContinuation = continuation
+            pendingDialog = dialog
+        }
+    }
+
+    /// WebKit asks only after a user gesture on the page. The page learns the names and contents of the
+    /// files that are picked, not where they are.
+    public func webView(
+        _ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters, initiatedByFrame frame: WKFrameInfo
+    ) async -> [URL]? {
+        guard mayProceed, pendingUpload == nil, let top = topLevelOrigin() else { return nil }
+        let origin = Self.originKey(frame.securityOrigin)
+        let page = originDisplay?.summary ?? top.host
+        let prompt = UploadPrompt(
+            id: UUID(), site: origin == top ? page : Self.display(frame.securityOrigin),
+            page: origin == top ? nil : page,
+            allowsMultiple: parameters.allowsMultipleSelection, wantsFolder: parameters.allowsDirectories
+        )
+        let files = await withCheckedContinuation { continuation in
+            uploadContinuation = continuation
+            pendingUpload = prompt
+        }
+        // The tunnel may have closed while the panel was up.
+        return mayProceed ? files : nil
+    }
+
+    private static func display(_ origin: WKSecurityOrigin) -> String {
+        var components = URLComponents()
+        components.scheme = origin.protocol
+        components.host = origin.host
+        if origin.port != 0 { components.port = origin.port }
+        return OriginDisplay.make(for: components.url)?.summary ?? "an unknown site"
     }
 }

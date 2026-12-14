@@ -1,0 +1,7 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Uploads</title><link rel="stylesheet" href="style.css"></head>
+<body><h1>Uploads</h1>
+<p class="lead">The panel must name this page. The page gets names, sizes and contents, not where the files are.</p>
+<p>One file: <input type="file"></p><p>Several: <input type="file" multiple></p><p>A folder: <input type="file" webkitdirectory></p>
+<p>The page received: <b id="out">nothing</b></p>
+<script>for (const i of document.querySelectorAll('input')) i.onchange = async () => out.textContent = (await Promise.all([...i.files].map(async f => f.name + ' (' + f.size + ' bytes, starts with "' + (await f.slice(0, 8).text()) + '")'))).join(', ') || 'nothing';</script>
+<p><a href="index.html">Index</a></p></body></html>

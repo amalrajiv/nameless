@@ -26,24 +26,16 @@ struct NamelessApp: App {
         // Nameless → Settings… (⌘,): the VPN panel stays reachable while browsing.
         Settings {
             ScrollView {
-                ProtectionSetupView(model: model).padding(20)
+                VStack(spacing: 20) {
+                    ProtectionSetupView(model: model)
+                    SearchSettings(model: model)
+                }
+                .padding(20)
             }
             .frame(width: 620, height: 640)
         }
         .commands {
-            CommandGroup(replacing: .newItem) {
-                Button("New Tab") { model.newTab() }
-                    .keyboardShortcut("t")
-                Button("Close Tab") { model.closeSelectedTab() }
-                    .keyboardShortcut("w")
-                Button("Open Location…") { model.focusAddressBar() }
-                    .keyboardShortcut("l")
-                Divider()
-                Button("New Session (Wipe All Tabs)") { model.newSession() }
-                    .keyboardShortcut("n", modifiers: [.command, .shift])
-            }
-            CommandGroup(replacing: .saveItem) {}
-            CommandGroup(replacing: .printItem) {}
+            BrowserCommands(model: model)
         }
     }
 }

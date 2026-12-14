@@ -99,13 +99,7 @@ struct NamelessHarnessApp: App {
         }
         .restorationBehavior(.disabled)
         .commands {
-            CommandGroup(replacing: .newItem) {
-                Button("New Tab") { model.newTab() }.keyboardShortcut("t")
-                Button("Close Tab") { model.closeSelectedTab() }.keyboardShortcut("w")
-                Divider()
-                Button("New Session (Wipe All Tabs)") { model.newSession() }
-                    .keyboardShortcut("n", modifiers: [.command, .shift])
-            }
+            BrowserCommands(model: model)
         }
     }
 }

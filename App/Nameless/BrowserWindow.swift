@@ -10,6 +10,7 @@ struct BrowserWindow: View {
     var harnessBanner: String? = nil
     /// While it is up, the confirmation sheet steps aside (which is not a refusal).
     @State private var savePanel: NSSavePanel?
+    @State private var uploadPanel: NSOpenPanel?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -24,6 +25,7 @@ struct BrowserWindow: View {
             HStack(spacing: 8) {
                 TabStrip(model: model)
                 // Always visible: never moved into a toolbar overflow menu.
+                ZoomButton(controller: activeController)
                 DownloadsButton(center: model.downloads)
                 GuardianBadge(state: model.guardianState, isFakeTunnel: harnessBanner != nil)
                     .font(.callout)
@@ -35,6 +37,22 @@ struct BrowserWindow: View {
                 ProgressView(value: controller.progress)
                     .progressViewStyle(.linear)
                     .frame(height: 2)
+            }
+            if model.isFinding, let controller = activeController {
+                FindBar(model: model, controller: controller)
+                Divider()
+            }
+            if activeController != nil, let feedback = model.addressFeedback {
+                HStack {
+                    Text(feedback)
+                    Spacer()
+                    Button { model.addressFeedback = nil } label: { Image(systemName: "xmark") }
+                        .buttonStyle(.plain).accessibilityLabel("Dismiss")
+                }
+                .font(.callout)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(.yellow.opacity(0.18))
             }
             content
         }
@@ -49,6 +67,13 @@ struct BrowserWindow: View {
                 }
                 .frame(minWidth: 280, idealWidth: 560, maxWidth: 760)
             }
+        }
+        // ⌘= zooms in too: "+" needs Shift on most keyboards.
+        .background {
+            Button("Zoom In") { activeController?.zoomIn() }
+                .keyboardShortcut("=")
+                .hidden()
+                .accessibilityHidden(true)
         }
         .navigationTitle("Nameless") // Generic title: no page title in window lists or previews.
         .toolbar(removing: .title)   // Keep the toolbar's width for the address bar.
@@ -67,6 +92,17 @@ struct BrowserWindow: View {
                 if save { chooseDestination(for: prompt, in: controller) }
                 else { controller?.answerDownload(id: prompt.id, destination: nil) }
             }
+        }
+        .sheet(item: dialogBinding) { dialog in
+            PageDialogSheet(dialog: dialog) { answer, silence in
+                activeController?.answerDialog(id: dialog.id, answer, silence: silence)
+            }
+            .id(dialog.id)
+        }
+        .onChange(of: activeController?.pendingUpload) { _, prompt in
+            // Answered, the tunnel closed, or another tab is in front: that panel is over.
+            uploadPanel?.cancel(nil)
+            if let prompt, let controller = activeController { chooseFiles(for: prompt, in: controller) }
         }
         .sheet(item: externalSchemeBinding) { prompt in
             ExternalSchemeSheet(prompt: prompt) { open in
@@ -107,12 +143,7 @@ struct BrowserWindow: View {
         }
     }
 
-    /// The selected tab's controller, only while browsing is allowed.
-    private var activeController: BrowserTabController? {
-        guard model.isProtected, !model.contentShieldFailed,
-              let controller = model.selectedTab?.controller, !controller.isSuspended else { return nil }
-        return controller
-    }
+    private var activeController: BrowserTabController? { model.activeController }
 
     /// Every tab's page stays in the window (see `WebViewHost`). While browsing is blocked the page is
     /// hidden by its tab and the opaque blocked screen is over it.
@@ -135,6 +166,27 @@ struct BrowserWindow: View {
                 .background(.background)
             }
         }
+    }
+
+    private func chooseFiles(for prompt: UploadPrompt, in controller: BrowserTabController) {
+        let panel = UploadPanel.make(for: prompt)
+        uploadPanel = panel
+        panel.begin { response in
+            if uploadPanel === panel { uploadPanel = nil }
+            controller.answerUpload(id: prompt.id, files: response == .OK ? panel.urls : nil)
+            AppDelegate.clearOpenPanelMemory()
+        }
+    }
+
+    private var dialogBinding: Binding<PageDialog?> {
+        Binding(
+            get: { activeController?.pendingDialog },
+            set: { newValue in
+                if newValue == nil, let dialog = activeController?.pendingDialog {
+                    activeController?.answerDialog(id: dialog.id, .cancel)
+                }
+            }
+        )
     }
 
     // Dismissing a sheet any other way (Esc, window close) counts as "Don't Allow" / "Cancel".
@@ -202,7 +254,7 @@ struct AddressBar: View {
         HStack(spacing: 6) {
             SecurityIcon(display: controller?.originDisplay)
             ZStack(alignment: .leading) {
-                TextField("Address", text: $text)
+                TextField("Search or enter address", text: $text)
                     .textFieldStyle(.plain)
                     .autocorrectionDisabled()
                     .textContentType(nil)
@@ -247,7 +299,7 @@ struct CommittedOrigin: View {
                 .truncationMode(.head)
                 .frame(maxWidth: .infinity, alignment: .leading)
         } else {
-            Text("Address")
+            Text("Search or enter address")
                 .foregroundStyle(.tertiary)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
