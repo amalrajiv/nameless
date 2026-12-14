@@ -21,8 +21,12 @@ const TCP_RX: usize = 1024 * 1024;
 const TCP_TX: usize = 256 * 1024;
 /// Packets waiting in either direction. Beyond this, packets are dropped, as a full link would.
 const QUEUE_LIMIT: usize = 4096;
-/// Unacknowledged data or an unanswered SYN for this long ends a connection.
+/// A peer that says nothing at all for this long is gone, and the connection ends.
 const TCP_TIMEOUT: Duration = Duration::from_secs(30);
+/// How often a quiet peer is asked whether it is still there. Needed with the timeout: smoltcp counts
+/// it from the last packet received, also when nothing is owed, so without this every idle or paused
+/// connection was cut after 30 s.
+const TCP_KEEP_ALIVE: Duration = Duration::from_secs(10);
 /// How long a closed connection may take to say goodbye before it is dropped.
 const LINGER_MS: i64 = 15_000;
 
@@ -130,6 +134,7 @@ impl NWGStack {
         let mut socket = tcp::Socket::new(tcp::SocketBuffer::new(vec![0; TCP_RX]), tcp::SocketBuffer::new(vec![0; TCP_TX]));
         socket.set_nagle_enabled(false);
         socket.set_timeout(Some(TCP_TIMEOUT));
+        socket.set_keep_alive(Some(TCP_KEEP_ALIVE));
         socket.set_congestion_control(tcp::CongestionControl::Cubic);
         socket
     }

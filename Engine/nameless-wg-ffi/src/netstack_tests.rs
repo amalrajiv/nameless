@@ -170,3 +170,46 @@ fn udp_both_ways() {
     nwg_stack_udp_close(net.a, client);
     assert_eq!(nwg_stack_socket_count(net.a), 0);
 }
+
+/// A quiet connection is not a dead one: a paused video, a download waiting for the user's answer,
+/// or an idle connection kept for the next request (found 14 Dec 2026: cut after 30 s).
+#[test]
+fn quiet_connections_stay_open() {
+    let mut net = Net::new();
+    let (idle, idle_server) = connected(&mut net, &B);
+    let (client, server) = connected(&mut net, &B);
+    // The other end is the same stack, but here it plays a server that waits, as real ones do.
+    for id in [idle_server, server] { tcp_socket(with(net.b).unwrap(), id).unwrap().set_timeout(None); }
+    // More than the receive window, and the client does not read: the server has to wait.
+    let data = vec![7u8; 1_500_000];
+    let mut sent = 0;
+    for _ in 0..26_000 { // 130 s
+        if sent < data.len() { sent += nwg_stack_tcp_send(net.b, server, data[sent..].as_ptr(), data.len() - sent); }
+        net.step();
+    }
+    assert_eq!(nwg_stack_tcp_state(net.a, client), NWG_TCP_OPEN);
+    let (mut got, mut buf) = (0, vec![0u8; 65536]);
+    for _ in 0..20_000 {
+        if sent < data.len() { sent += nwg_stack_tcp_send(net.b, server, data[sent..].as_ptr(), data.len() - sent); }
+        net.step();
+        loop {
+            let n = nwg_stack_tcp_recv(net.a, client, buf.as_mut_ptr(), buf.len());
+            if n == 0 { break; }
+            got += n;
+        }
+        if got == data.len() { break; }
+    }
+    assert_eq!(got, data.len(), "all of it arrives once the client reads again");
+    assert_eq!(nwg_stack_tcp_state(net.a, idle), NWG_TCP_OPEN);
+    transfer(&mut net, idle, idle_server, 10_000, 2_000);
+}
+
+/// ...but a server that is gone is still noticed, with nothing waiting to be sent.
+#[test]
+fn a_vanished_peer_ends_a_quiet_connection() {
+    let mut net = Net::new();
+    let (client, _) = connected(&mut net, &B);
+    net.drop_every = 1;
+    net.run(9_000); // 45 s
+    assert_eq!(nwg_stack_tcp_state(net.a, client), NWG_TCP_CLOSED);
+}
