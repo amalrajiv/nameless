@@ -44,7 +44,7 @@ A WireGuard relay, DNS server and web server inside the test process; their name
 
 - **Very short connections:** sockets were sampled about five times a second. A packet capture (`sudo tcpdump`) would settle it.
 - **`trustd` over time:** one session without a fetch does not mean it never fetches. When it does, it uses the normal connection and can name a certificate or its issuer.
-- **Sleep and wake** with this mode, longer than a Wi-Fi drop; other networks; more than 3 cycles.
+- **Long sleeps** (three short ones passed: [NET-05](NET-05.md)); other networks; more than 3 cycles.
 - **Switching modes** with the button in Settings. The whole-Mac mode itself was not rerun after this change.
 - **Downloads, service workers, push:** refused or unavailable today.
 - **A compromised WebKit process** could open its own connection. In whole-Mac mode that would still go through the tunnel; here it would not.

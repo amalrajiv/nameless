@@ -2,7 +2,7 @@
 
 macOS 27.2.1, Debug build. Wi-Fi (`en0`) is this Mac's only live network.
 
-**Result: the first trial found a tunnel that never came back. After the fix (extension 0.1.6), 10 of 10 cycles recovered with no leak.** Sleep/wake and the spec's 50 cycles are still to do.
+**Result: the first trial found a tunnel that never came back. After the fix (extension 0.1.6), 10 of 10 cycles recovered with no leak.** Sleep and wake also recover, 3 of 3, in Nameless-only mode. The spec's 50 cycles are still to do.
 
 ## Method
 
@@ -40,9 +40,25 @@ In a separate one-cycle run, about 5 s of the 7.7 s recovery was the Mac rejoini
 
 The [fail-closed self-test](NET-01.md) was run again on 0.1.6, because the fix changes how sessions start and stop: no FAIL in any step, and back up 1.6 s after a stop.
 
+## Sleep and wake, Nameless-only mode (14 December 2026)
+
+`scripts/nameless-only-sleep.py` watches while the user puts the Mac to sleep: once by closing the lid, twice with Apple menu > Sleep. Pages were open and the tunnel was connected. Installed build: `437dfd5`.
+
+| Sleep | Asleep | Gate closed before sleep | Gate reopened after waking |
+|---|---|---|---|
+| 1, lid | 100 s | 4.9 s before | 3.0 s |
+| 2, menu | 53 s | 4.3 s before | 7.5 s |
+| 3, menu | 59 s | 4.7 s before | 7.6 s |
+
+- **The tunnel came back by itself each time.** The gate reopens only after a fresh handshake and Mullvad's exit check, so pages were not shown before that.
+- **Nothing outside the tunnel** in 873 samples of every socket of Nameless and its WebKit processes: loopback and the relay only.
+- After the second wake the gate logged opened, closed and opened again within 0.1 s. Several overlapping checks finished together and one had older evidence. It is safe, because an open gate always has fresh evidence of its own, but a page can flicker.
+
+Not covered here: sleeps longer than two minutes, maintenance (dark) wakes, which did not happen in these runs, and sleep in whole-Mac mode.
+
 ## Not covered
 
-- **Sleep and wake:** needs the user, or `sudo` for a scheduled wake.
+- **Sleep and wake in whole-Mac mode**, long sleeps and dark wakes (see above).
 - **50 cycles**, as the spec asks; switching to a different Wi-Fi network or to Ethernet; 100% packet loss with Wi-Fi still up.
 - **Short leaks:** the spec asks for a page polling every 200 ms. These probes start every 0.5 s and need a full HTTPS answer to count as a leak, so a brief burst of packets would be missed. That needs a packet capture (`sudo tcpdump`).
 - **`reasserting`:** the spec asks the provider to set it while reconnecting. It does not, so macOS shows "Connected" during recovery. Leaving the connected state is when Wi-Fi-bound sockets leaked in NET-01, so this has to be measured before it is turned on.
