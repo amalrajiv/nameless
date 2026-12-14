@@ -24,6 +24,7 @@ struct LocalNetworkRuleTests {
         "http://svc.internal/", "http://box.home.arpa/", "http://router/", "http://router:8080/x",
         "http://[::1]/", "http://[::]/", "http://[fd12:3456::1]/", "http://[fc00::1]:80/", "http://[fe80::1]/",
         "http://[ff02::fb]/", "http://[::ffff:127.0.0.1]/", "http://user:pw@127.0.0.1/", "http://x@192.168.0.1/",
+        "https://[2606:4700:4700::1111]/", "wss://[2a00:1450::1]:8443/x", "http://u@[2400::1]/",
     ])
     func localDestinationsAreBlocked(url: String) {
         #expect(matchesLocalRule(url), "\(url) must be blocked")
@@ -33,7 +34,7 @@ struct LocalNetworkRuleTests {
         "https://example.com/", "https://www.local-news.com/", "https://localhosting.com/", "https://my.lan.example.com/",
         "https://printer.local.example.com/", "https://110.0.0.1/", "https://127example.com/", "https://1.1.1.1/",
         "https://100.63.0.1/", "https://100.128.0.1/", "https://172.15.0.1/", "https://172.32.0.1/", "https://192.169.0.1/",
-        "https://[2606:4700:4700::1111]/", "https://internal.example.com/", "https://10.example.com/",
+        "https://internal.example.com/", "https://10.example.com/",
         "https://127.example.com/", "https://10.1x.example.com/", "https://192.168.example.com/", "https://0.example.org/",
         "https://224.example.net/", "https://10.0.0.1.example.com/",
     ])

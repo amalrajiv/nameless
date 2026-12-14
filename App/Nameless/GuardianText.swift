@@ -99,7 +99,7 @@ enum ErrorText {
         case .disallowedScheme:
             return "This kind of address (for example data:, javascript: or file:) cannot be opened as a page."
         case .localNetworkHost:
-            return "Web pages cannot reach your Mac, your router or other devices on your local network."
+            return "Web pages cannot reach your Mac, your router or other devices on your local network. Addresses written as IPv6 numbers are refused too, because one of them is your Mac's own."
         case .onionOutsideTorMode:
             return "Onion addresses only work in Tor mode, which Nameless does not have yet. Use Tor Browser instead."
         case .missingHost:

@@ -94,7 +94,9 @@ struct InAppTunnelTests {
         await tunnel.stop()
     }
 
-    @Test(arguments: ["http://192.168.1.1/", "http://127.0.0.1:631/", "http://10.64.0.1/", "http://router/", "http://printer.local/", "http://rebound.example/"])
+    /// Not this Mac's own addresses: macOS never sends those to a proxy. `ThisMacTests` covers them.
+    /// (127.0.0.1 used to be in this list and passed only because nothing was listening.)
+    @Test(arguments: ["http://192.168.1.1/", "http://10.64.0.1/", "http://router/", "http://printer.local/", "http://rebound.example/"])
     func localDestinationsAreRefused(url: String) async throws {
         let (tunnel, proxy, internet) = try await running()
         internet.records["rebound.example"] = IPAddress("192.168.1.1")! // DNS rebinding

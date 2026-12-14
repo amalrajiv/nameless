@@ -17,6 +17,9 @@ public enum HostClassifier {
         case sharedAddressSpace  // 100.64/10 (CGNAT; includes Mullvad in-tunnel addresses)
         case multicastOrReserved
         case localName           // localhost, *.localhost, *.local, single-label names
+        /// Any other IPv6 address written as numbers. It can be this Mac's own public address, which
+        /// skips the private proxy (`ThisMacTests`) and cannot be told apart here, so it is refused.
+        case ipv6Address
         case invalid
 
         public var isLocal: Bool { self != .publicHost }
@@ -136,7 +139,7 @@ public enum HostClassifier {
         if mapped || compatible || nat64 {
             let v4 = UInt32(b[12]) << 24 | UInt32(b[13]) << 16 | UInt32(b[14]) << 8 | UInt32(b[15])
             let inner = classifyIPv4(v4)
-            return inner == .publicHost && !nat64 ? .multicastOrReserved : inner
+            return inner == .publicHost ? (nat64 ? .ipv6Address : .multicastOrReserved) : inner
         }
 
         if b[0] & 0xFE == 0xFC { return .privateNetwork }                 // fc00::/7
@@ -144,6 +147,6 @@ public enum HostClassifier {
         if b[0] == 0xFE && b[1] & 0xC0 == 0xC0 { return .privateNetwork } // fec0::/10 (deprecated site-local)
         if b[0] == 0xFF { return .multicastOrReserved }
         if b[0] == 0x20 && b[1] == 0x01 && b[2] == 0x0D && b[3] == 0xB8 { return .multicastOrReserved } // documentation
-        return .publicHost
+        return .ipv6Address
     }
 }

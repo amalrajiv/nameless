@@ -44,7 +44,7 @@ struct HostClassifierTests {
     }
 
     @Test(arguments: ["example.com", "93.184.215.14", "1.1.1.1", "100.63.255.255", "100.128.0.1",
-                      "172.32.0.1", "2606:4700:4700::1111", "192.169.0.1", "xn--80ak6aa92e.com"])
+                      "172.32.0.1", "192.169.0.1", "xn--80ak6aa92e.com"])
     func publicHosts(host: String) {
         #expect(HostClassifier.classify(host) == .publicHost)
     }
@@ -53,6 +53,10 @@ struct HostClassifierTests {
     func invalidNumericHostsAreNotPublic(host: String) {
         #expect(HostClassifier.classify(host).isLocal)
     }
+
+    /// One of these is this Mac's own public address, and it skips the private proxy.
+    @Test(arguments: ["2606:4700:4700::1111", "[2606:4700:4700::1111]", "2a00::1", "2400:1234::dead:beef"])
+    func everyIPv6AddressIsRefused(host: String) { #expect(HostClassifier.classify(host) == .ipv6Address && HostClassifier.classify(host).isLocal) }
 
     @Test(arguments: ["224.0.0.1", "239.255.255.250", "255.255.255.255", "ff02::1", "192.0.2.1", "2001:db8::1"])
     func multicastAndReservedAreBlocked(host: String) {

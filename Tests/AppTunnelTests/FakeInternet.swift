@@ -33,6 +33,8 @@ final class FakeInternet: @unchecked Sendable {
     /// Body for each path; `/echo` returns the request body.
     var pages: [String: Data] = ["/": Data("<title>through the tunnel</title>".utf8)]
 
+    /// Paths that answer with a redirect (307) to another address.
+    var redirects: [String: String] = [:]
     /// Paths whose first answer is cut off: the headers and half the body arrive, then a reset.
     var cutOnce: Set<String> = []
     private var cutting: Set<UInt32> = []
@@ -158,6 +160,9 @@ final class FakeInternet: @unchecked Sendable {
                 _paths.append(path)
                 let page = path == "/echo" ? Data(body) : pages[path] ?? Data()
                 outgoing[id] = Data("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: \(page.count)\r\nConnection: close\r\n\r\n".utf8) + page
+                if let target = redirects[path] {
+                    outgoing[id] = Data("HTTP/1.1 307 Temporary Redirect\r\nLocation: \(target)\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".utf8)
+                }
                 if cutOnce.remove(path) != nil {
                     outgoing[id]!.removeLast(page.count / 2)
                     cutting.insert(id)

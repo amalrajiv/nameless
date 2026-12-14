@@ -29,10 +29,11 @@ public enum BuiltInRules {
         ]))
     }
 
-    /// CS-03 layer 1 for everything a page loads (images, scripts, frames, fetch, WebSocket,
-    /// beacons...): local and private destinations are blocked.
+    /// CS-03 for everything a page loads (images, scripts, frames, fetch, WebSocket, beacons...), also
+    /// after a redirect: local and private destinations are blocked. For this Mac's own addresses it is
+    /// the only layer: macOS does not send those to the private proxy (`ThisMacTests`).
     public static var localNetwork: RuleList {
-        RuleList(identifier: "nameless.builtin.local-network.v2",
+        RuleList(identifier: "nameless.builtin.local-network.v3",
                  json: encode(hostPrefixes.flatMap { prefix in
                      localNetworkHostPatterns.map { rule(filter: prefix + $0, action: "block") }
                  }))
@@ -58,8 +59,9 @@ public enum BuiltInRules {
         "[^/:@]*\\.lan[:/]", "[^/:@]*\\.internal[:/]", "[^/:@]*\\.home\\.arpa[:/]",
         // Single-label names resolve through the local search domain.
         "[^/:.@\\[]+[:/]",
-        // IPv6 literals
-        "\\[::\\]", "\\[::1\\]", "\\[f[cd][0-9a-f]*:", "\\[fe[89ab][0-9a-f]*:", "\\[ff[0-9a-f]*:", "\\[::ffff:",
+        // Every IPv6 address written as numbers. One of them is this Mac's own public address, which
+        // skips the private proxy and looks like any other (found 15 Dec 2026). Sites use names.
+        "\\[",
     ]
 
     /// A canonical dotted-quad IPv4 host starting with the given octet patterns, then a port or path.

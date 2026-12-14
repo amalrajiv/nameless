@@ -66,7 +66,7 @@ let package = Package(
         .testTarget(name: "ContentShieldTests", dependencies: ["ContentShield"]),
         .testTarget(name: "WireGuardEngineTests", dependencies: ["WireGuardEngine", "WireGuardConfig"]),
         .testTarget(name: "TunnelProviderKitTests", dependencies: ["TunnelProviderKit", "WireGuardConfig"]),
-        .testTarget(name: "AppTunnelTests", dependencies: ["AppTunnel", "WireGuardEngine", "WireGuardConfig", "NetworkGuardian", "BrowserCore"]),
+        .testTarget(name: "AppTunnelTests", dependencies: ["AppTunnel", "WireGuardEngine", "WireGuardConfig", "NetworkGuardian", "BrowserCore", "ContentShield"]),
         .testTarget(name: "BrowserCoreTests", dependencies: ["BrowserCore", "NetworkGuardian", "SessionIsolation", "GuardianTestSupport"]),
     ]
 )
