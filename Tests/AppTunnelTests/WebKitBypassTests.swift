@@ -35,6 +35,86 @@ struct WebKitBypassTests {
         await tunnel.stop()
     }
 
+    /// WebKit must fetch downloads through the proxy as well. The file exists only in `FakeInternet`.
+    @Test func downloadsGoThroughTheTunnelAndStopWithIt() async throws {
+        final class Receiver: NSObject, WKDownloadDelegate {
+            let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            var outcome: Bool?
+            func download(_ download: WKDownload, decideDestinationUsing response: URLResponse, suggestedFilename: String) async -> URL? { file }
+            func downloadDidFinish(_ download: WKDownload) { outcome = true }
+            func download(_ download: WKDownload, didFailWithError error: any Error, resumeData: Data?) { outcome = false }
+        }
+        let internet = try await FakeInternet()
+        let body = Data((0..<3_000_000).map { UInt8(truncatingIfNeeded: $0 &* 17) })
+        internet.pages["/file.bin"] = body
+        let tunnel = InAppTunnel()
+        let proxy = try await tunnel.openProxy()
+        try await tunnel.start(internet.configuration)
+        let view = webView(proxy.configuration())
+
+        let good = Receiver()
+        defer { try? FileManager.default.removeItem(at: good.file) }
+        let first = await view.startDownload(using: URLRequest(url: URL(string: "http://site.example/file.bin")!))
+        first.delegate = good
+        for _ in 0..<500 where good.outcome == nil { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(good.outcome == true)
+        #expect(try Data(contentsOf: good.file) == body)
+        #expect(internet.pathsAsked.contains("/file.bin"))
+
+        await tunnel.stop()
+        for address in ["http://site.example/file.bin", "https://example.com/"] {
+            let blocked = Receiver()
+            let second = await view.startDownload(using: URLRequest(url: URL(string: address)!))
+            second.delegate = blocked
+            for _ in 0..<500 where blocked.outcome == nil { try await Task.sleep(for: .milliseconds(20)) }
+            #expect(blocked.outcome == false, "no tunnel, no download")
+            #expect(!FileManager.default.fileExists(atPath: blocked.file.path))
+        }
+    }
+
+    /// The user may take minutes to answer. By then the site has often hung up, which WebKit reports
+    /// either before the answer or just after it (found 14 Dec 2026: the file was silently not saved).
+    @Test(arguments: [(wait: 1200, changes: false), (wait: 0, changes: false), (wait: 1200, changes: true)])
+    func aLateYesStillSavesTheFile(wait: Int, changes: Bool) async throws {
+        let internet = try await FakeInternet()
+        let body = Data("%PDF-1.7 ".utf8) + Data((0..<600_000).map { UInt8(truncatingIfNeeded: $0 &* 17) })
+        internet.pages["/file.pdf"] = body
+        internet.cutOnce = ["/file.pdf"]
+        let tunnel = InAppTunnel()
+        let proxy = try await tunnel.openProxy()
+        try await tunnel.start(internet.configuration)
+        let view = webView(proxy.configuration())
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("nameless-late-yes-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let target = folder.appendingPathComponent("file.pdf")
+        let center = DownloadCenter(stagingRoot: folder.appendingPathComponent("staging"))
+        var questions = 0
+        let first = await view.startDownload(using: URLRequest(url: URL(string: "http://site.example/file.pdf")!))
+        let item = center.add(first, capsuleID: UUID(), vet: { $0?.host() == "site.example" }, respond: { _ in .performDefaultHandling }, ask: { _, _, _ in
+            questions += 1
+            try? await Task.sleep(for: .milliseconds(wait))
+            #expect((try? FileManager.default.contentsOfDirectory(atPath: folder.appendingPathComponent("staging").path))?.isEmpty != false,
+                    "nothing is written while the question is up")
+            return target
+        }, fetch: { request in
+            var request = request
+            if changes { request.url = URL(string: "http://site.example/other")! } // another type and name
+            return await view.startDownload(using: request)
+        })
+        if changes { internet.pages["/other"] = Data("something else".utf8) }
+        for _ in 0..<500 where !item.state.isTerminal { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(questions == 1, "asked once, however often it is fetched")
+        if changes {
+            #expect(item.state == .cancelled && item.problem != nil && center.attention == 1, "said out loud")
+            #expect(!FileManager.default.fileExists(atPath: target.path))
+        } else {
+            #expect(item.state == .exported && item.problem == nil)
+            #expect(try Data(contentsOf: target) == body)
+            #expect(internet.pathsAsked == ["/file.pdf", "/file.pdf"])
+        }
+        await tunnel.stop()
+    }
+
     /// Loads a page full of hints to look names up early. `proxy` or `direct` (the control).
     @Test(.enabled(if: ProcessInfo.processInfo.environment["NAMELESS_DNS_CHECK"] != nil))
     func pageWithNameHints() async throws {

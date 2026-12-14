@@ -30,6 +30,6 @@ Measured, not asserted (macOS's trust policy, which `TrustDecision` defers to):
 
 - Revocation on a certificate that is otherwise valid.
 - Certificate pinning: there is none for web pages, by design.
-- Subresources and downloads with bad TLS: the download path is refused anyway (D-008).
+- Subresources and downloads with bad TLS: not tested. (Downloads were refused when this ran; they are allowed since D-008 changed.)
 - HSTS behaviour.
 - Client-certificate requests: `TrustDecision` rejects them, but this was not tested live.

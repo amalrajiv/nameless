@@ -23,6 +23,9 @@ public enum SecurityEvent: String, Sendable, CaseIterable {
     case permissionDenied = "permission.denied"
     case popupRefused = "popup.refused"
     case downloadRefused = "download.refused"
+    case downloadConfirmed = "download.confirmed"
+    /// 0 saved, 1 cancelled or failed, 2 refused.
+    case downloadEnded = "download.ended"
     case webViewCreationRefused = "webview.creation_refused"
 }
 

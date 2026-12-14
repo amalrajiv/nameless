@@ -27,7 +27,10 @@ public enum DownloadState: String, Sendable, Hashable {
              (.awaitingUserDecision, .refused),
              (.downloading, .quarantined),
              (.downloading, .cancelled),
-             (.quarantined, .exported):
+             (.quarantined, .exported),
+             // Held back by a content warning and then deleted, or impossible to save.
+             (.quarantined, .refused),
+             (.quarantined, .cancelled):
             return true
         default:
             return false
@@ -42,6 +45,8 @@ public enum DownloadPreconditions {
         case insecureScheme = 2
         case noUserGesture = 3
         case tooManyAutomaticDownloads = 4
+        /// The navigation policy refuses the address (local network, user info, ...).
+        case addressNotAllowed = 5
     }
 
     /// Checks that must all pass before a confirmation is even shown.
@@ -52,11 +57,12 @@ public enum DownloadPreconditions {
         scheme: String,
         pageScheme: String,
         hadUserGesture: Bool,
-        downloadsInCurrentGesture: Int
+        downloadsInCurrentGesture: Int,
+        secureSchemes: Set<String> = ["https"]
     ) -> Refusal? {
         guard gateOpen else { return .gateClosed }
         let effective = (scheme == "blob" || scheme == "data") ? pageScheme : scheme
-        guard effective.lowercased() == "https" else { return .insecureScheme }
+        guard secureSchemes.contains(effective.lowercased()) else { return .insecureScheme }
         guard hadUserGesture else { return .noUserGesture }
         guard downloadsInCurrentGesture == 0 else { return .tooManyAutomaticDownloads }
         return nil

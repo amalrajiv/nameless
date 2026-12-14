@@ -1,0 +1,11 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Heavy page</title><link rel="stylesheet" href="style.css">
+<style>.r{display:flex;gap:4px}.r>div{flex:1;padding:2px;border:1px solid #8884;border-radius:3px;box-shadow:0 1px 2px #0003}header{position:sticky;top:0;background:Canvas}</style></head>
+<body><header><h1>Heavy page</h1><p>Takes WebKit a good part of a second to draw, like a long article. It must come back after every tunnel drop, with the number below still counting.</p></header>
+<p id="clock" style="width:80px;font-weight:bold">0</p><main id="m"></main>
+<script>
+  let html = '';
+  for (let i = 0; i < 9000; i++) html += `<div class="r"><div>Row ${i}</div><div>lorem ipsum dolor sit amet</div><div>consectetur adipiscing elit</div><div>${i * 7919}</div></div>`;
+  m.innerHTML = html;
+  // Always in the middle of a frame when the gate closes, like a page with a moving banner.
+  let n = 0; const tick = () => { clock.textContent = ++n; clock.style.transform = `translateX(${n % 300}px)`; requestAnimationFrame(tick); }; tick();
+</script></body></html>

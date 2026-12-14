@@ -5,6 +5,7 @@ public import WebKit
 public import SessionIsolation
 public import NetworkGuardian
 import PermissionPolicy
+import DownloadProtection
 import Diagnostics
 
 /// One tab: a web view in a capsule, plus the WebKit delegates that apply Nameless policy.
@@ -42,12 +43,21 @@ public final class BrowserTabController: NSObject {
 
     public private(set) var pendingPermission: PermissionPrompt?
     public private(set) var pendingExternalScheme: ExternalSchemePrompt?
+    public private(set) var pendingDownload: DownloadPrompt?
 
     // MARK: Per-navigation bookkeeping
 
     @ObservationIgnored private var requestedHTTP = false
     @ObservationIgnored private var trustFailureSeen = false
     @ObservationIgnored private var permissionContinuation: CheckedContinuation<Bool, Never>?
+    @ObservationIgnored private let downloads: DownloadCenter
+    @ObservationIgnored private var downloadContinuation: CheckedContinuation<URL?, Never>?
+    /// The download being decided on. Only one at a time.
+    @ObservationIgnored private weak var undecidedDownload: DownloadItem?
+    /// The load in progress was asked for by the user in Nameless itself (address bar, reload), so a
+    /// file it turns into was asked for too. Ends when a page commits: what that page then does is
+    /// its own doing.
+    @ObservationIgnored private var loadIsUsers = false
 
     /// Creates the tab. Throws, creating nothing, unless the Network Guardian's gate is open.
     /// `scope`, `schemeHandlers` and `prepareStore` are for the DEBUG offline harness only;
@@ -58,8 +68,10 @@ public final class BrowserTabController: NSObject {
         ruleLists: [WKContentRuleList],
         scope: NavigationScope = .production,
         schemeHandlers: [String: any WKURLSchemeHandler] = [:],
+        downloads: DownloadCenter? = nil,
         prepareStore: ((WKWebsiteDataStore) throws -> Void)? = nil
     ) throws {
+        self.downloads = downloads ?? DownloadCenter()
         self.capsule = capsule
         self.latch = latch
         self.scope = scope
@@ -90,6 +102,7 @@ public final class BrowserTabController: NSObject {
             lastRequestedURL = url
             requestedHTTP = url.scheme?.lowercased() == "http"
             trustFailureSeen = false
+            loadIsUsers = true
             webView.load(URLRequest(url: url))
         case .block(let reason):
             SecurityLog.record(.navigationBlocked, code: reason.rawValue)
@@ -144,6 +157,14 @@ public final class BrowserTabController: NSObject {
         return prompt.url
     }
 
+    /// The user's answer to `pendingDownload`: where to save it, or `nil` for "don't".
+    public func answerDownload(id: UUID, destination: URL?) {
+        guard pendingDownload?.id == id, let continuation = downloadContinuation else { return }
+        downloadContinuation = nil
+        pendingDownload = nil
+        continuation.resume(returning: destination)
+    }
+
     // MARK: Lifecycle
 
     /// Tunnel loss: stop everything and hide content (NET-02: target within 500 ms).
@@ -155,6 +176,7 @@ public final class BrowserTabController: NSObject {
         webView.closeAllMediaPresentations {}
         webView.isHidden = true
         cancelPrompts()
+        downloads.cancelAll(of: capsule.id, why: "Cancelled: the VPN tunnel closed. Start it again from the page.")
     }
 
     /// Resumes after the capsule has been re-activated with a fresh pass.
@@ -173,6 +195,7 @@ public final class BrowserTabController: NSObject {
 
     func tearDown() {
         cancelPrompts()
+        downloads.cancelAll(of: capsule.id, why: "Cancelled: its tab was closed.")
         observations.removeAll()
         webView.stopLoading()
         webView.navigationDelegate = nil
@@ -191,6 +214,60 @@ public final class BrowserTabController: NSObject {
             pendingPermission = nil
             continuation.resume(returning: false)
         }
+        if let continuation = downloadContinuation {
+            downloadContinuation = nil
+            pendingDownload = nil
+            continuation.resume(returning: nil)
+        }
+    }
+
+    // MARK: Downloads (PD-02 to PD-04)
+
+    /// May a download fetch this address? The same rules as a page (gate, local addresses, user
+    /// info), plus HTTPS. `blob:` and `data:` files are made by the page and follow its address.
+    private func refusal(for url: URL?, gesture: Bool = true, others: Int = 0) -> DownloadPreconditions.Refusal? {
+        guard let url, let scheme = url.scheme?.lowercased() else { return .addressNotAllowed }
+        if let refusal = DownloadPreconditions.check(
+            gateOpen: mayProceed, scheme: scheme, pageScheme: committedURL?.scheme?.lowercased() ?? "",
+            hadUserGesture: gesture, downloadsInCurrentGesture: others,
+            secureSchemes: scope.testScheme.map { ["https", $0] } ?? ["https"]
+        ) { return refusal }
+        if scheme == "blob" || scheme == "data" { return nil }
+        let request = NavigationRequest(url: url, isMainFrame: true, isUserInitiated: true)
+        let decision = NavigationPolicy.decide(request, gateOpen: latch.isOpen, capsuleActive: capsule.mayLoadContent, scope: scope)
+        return decision == .allow ? nil : .addressNotAllowed
+    }
+
+    /// WebKit turned a navigation into a download: refuse it, or ask the user.
+    private func begin(_ download: WKDownload, from url: URL?) {
+        let gesture = download.isUserInitiated || loadIsUsers
+        loadIsUsers = false
+        if let refusal = refusal(for: url, gesture: gesture, others: [.proposed, .awaitingUserDecision].contains(undecidedDownload?.state) ? 1 : 0) {
+            download.cancel { _ in }
+            downloads.refused(refusal)
+            return
+        }
+        undecidedDownload = downloads.add(
+            download, capsuleID: capsule.id,
+            vet: { [weak self] in self?.refusal(for: $0) == nil && self != nil },
+            respond: { [weak self] in self?.mayProceed == true ? TrustDecision.disposition(for: $0) : .cancelAuthenticationChallenge },
+            ask: { [weak self] item, response, name in await self?.confirm(item, response, name) },
+            fetch: { [weak self] request in
+                guard let self, self.refusal(for: request.url) == nil else { return nil }
+                return await self.webView.startDownload(using: request)
+            }
+        )
+    }
+
+    private func confirm(_ item: DownloadItem, _ response: URLResponse, _ suggestedFilename: String) async -> URL? {
+        guard mayProceed, pendingDownload == nil else { return nil }
+        let prompt = DownloadPrompt(response: response, suggestedFilename: suggestedFilename, pageURL: committedURL)
+        let destination = await withCheckedContinuation { continuation in
+            downloadContinuation = continuation
+            pendingDownload = prompt
+        }
+        if undecidedDownload === item { undecidedDownload = nil }
+        return destination
     }
 
     // MARK: Helpers
@@ -322,10 +399,13 @@ extension BrowserTabController: WKNavigationDelegate {
         decidePolicyFor navigationAction: WKNavigationAction,
         preferences: WKWebpagePreferences
     ) async -> (WKNavigationActionPolicy, WKWebpagePreferences) {
-        // D-008: downloads are refused until the confirmation flow (PD-02) exists.
         if navigationAction.shouldPerformDownload {
-            SecurityLog.record(.downloadRefused, code: 1)
-            return (.cancel, preferences)
+            // Whether the user asked is known once WebKit has made it a download (`begin`).
+            if let refusal = refusal(for: navigationAction.request.url) {
+                downloads.refused(refusal)
+                return (.cancel, preferences)
+            }
+            return (.download, preferences)
         }
         guard let url = navigationAction.request.url else { return (.cancel, preferences) }
 
@@ -364,12 +444,10 @@ extension BrowserTabController: WKNavigationDelegate {
         decidePolicyFor navigationResponse: WKNavigationResponse
     ) async -> WKNavigationResponsePolicy {
         guard mayProceed else { return .cancel }
-        // D-008: content WebKit cannot display would become a download; refuse it for now.
-        guard navigationResponse.canShowMIMEType else {
-            SecurityLog.record(.downloadRefused, code: 2)
-            return .cancel
-        }
-        return .allow
+        // A file WebKit cannot show, or one the server says is to be saved.
+        let disposition = (navigationResponse.response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Disposition")
+        let isAttachment = disposition?.lowercased().trimmingCharacters(in: .whitespaces).hasPrefix("attachment") == true
+        return navigationResponse.canShowMIMEType && !isAttachment ? .allow : .download
     }
 
     public func webView(
@@ -402,6 +480,7 @@ extension BrowserTabController: WKNavigationDelegate {
     }
 
     public func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        loadIsUsers = false
         committedURL = webView.url
         originDisplay = OriginDisplay.make(for: webView.url, trustFailureSeen: trustFailureSeen)
     }
@@ -420,13 +499,11 @@ extension BrowserTabController: WKNavigationDelegate {
     }
 
     public func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
-        SecurityLog.record(.downloadRefused, code: 3)
-        download.cancel { _ in }
+        begin(download, from: navigationAction.request.url)
     }
 
     public func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
-        SecurityLog.record(.downloadRefused, code: 4)
-        download.cancel { _ in }
+        begin(download, from: navigationResponse.response.url)
     }
 
     public func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {

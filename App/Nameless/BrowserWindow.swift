@@ -8,6 +8,8 @@ struct BrowserWindow: View {
     @Bindable var model: BrowserModel
     /// Shown only by the DEBUG offline harness, which runs with a fake tunnel.
     var harnessBanner: String? = nil
+    /// While it is up, the confirmation sheet steps aside (which is not a refusal).
+    @State private var savePanel: NSSavePanel?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -22,6 +24,7 @@ struct BrowserWindow: View {
             HStack(spacing: 8) {
                 TabStrip(model: model)
                 // Always visible: never moved into a toolbar overflow menu.
+                DownloadsButton(center: model.downloads)
                 GuardianBadge(state: model.guardianState, isFakeTunnel: harnessBanner != nil)
                     .font(.callout)
                     .padding(.trailing, 10)
@@ -54,12 +57,53 @@ struct BrowserWindow: View {
                 activeController?.answerPermission(id: prompt.id, granted: granted)
             }
         }
+        // The tunnel closed or the tab went away while the save panel was up: there is nothing to save.
+        .onChange(of: activeController?.pendingDownload) { _, pending in
+            if pending == nil { savePanel?.cancel(nil) }
+        }
+        .sheet(item: downloadBinding) { prompt in
+            DownloadSheet(prompt: prompt) { save in
+                let controller = activeController
+                if save { chooseDestination(for: prompt, in: controller) }
+                else { controller?.answerDownload(id: prompt.id, destination: nil) }
+            }
+        }
         .sheet(item: externalSchemeBinding) { prompt in
             ExternalSchemeSheet(prompt: prompt) { open in
                 if let url = activeController?.answerExternalScheme(id: prompt.id, open: open) {
                     NSWorkspace.shared.open(url)
                 }
             }
+        }
+    }
+
+    private var downloadBinding: Binding<DownloadPrompt?> {
+        Binding(
+            get: { savePanel == nil ? activeController?.pendingDownload : nil },
+            set: { newValue in
+                if newValue == nil, savePanel == nil, let prompt = activeController?.pendingDownload {
+                    activeController?.answerDownload(id: prompt.id, destination: nil)
+                }
+            }
+        )
+    }
+
+    /// Asks where to save, every time. The panel also asks before replacing a file.
+    private func chooseDestination(for prompt: DownloadPrompt, in controller: BrowserTabController?) {
+        let panel = NSSavePanel()
+        savePanel = panel
+        panel.message = "Nameless will not open this file. macOS checks it the first time you do."
+        panel.prompt = "Save"
+        panel.nameFieldStringValue = prompt.filename
+        panel.directoryURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
+        panel.canCreateDirectories = true
+        panel.isExtensionHidden = false
+        panel.canSelectHiddenExtension = false
+        panel.showsTagField = false
+        panel.begin { response in
+            savePanel = nil
+            controller?.answerDownload(id: prompt.id, destination: response == .OK ? panel.url : nil)
+            AppDelegate.clearOpenPanelMemory()
         }
     }
 
@@ -70,22 +114,26 @@ struct BrowserWindow: View {
         return controller
     }
 
-    @ViewBuilder private var content: some View {
-        if let controller = activeController {
-            ZStack {
-                WebViewHost(webView: controller.webView)
+    /// Every tab's page stays in the window (see `WebViewHost`). While browsing is blocked the page is
+    /// hidden by its tab and the opaque blocked screen is over it.
+    private var content: some View {
+        ZStack {
+            WebViewHost(webViews: model.tabs.compactMap { $0.controller?.webView }, selected: model.selectedTab?.controller?.webView)
+            if let controller = activeController {
                 if let failure = controller.failure {
                     ErrorPage(failure: failure, url: controller.failedURL) { controller.reload() }
                 }
+            } else {
+                GateBlockedView(
+                    state: model.guardianState,
+                    feedback: model.contentShieldFailed
+                        ? "Nameless's content rules failed to load, so no page can be opened. Quit and reopen Nameless."
+                        : model.addressFeedback,
+                    model: model
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(.background)
             }
-        } else {
-            GateBlockedView(
-                state: model.guardianState,
-                feedback: model.contentShieldFailed
-                    ? "Nameless's content rules failed to load, so no page can be opened. Quit and reopen Nameless."
-                    : model.addressFeedback,
-                model: model
-            )
         }
     }
 
@@ -449,25 +497,43 @@ struct DelayedConfirmation: View {
     }
 }
 
+/// Holds every tab's web view and shows only the selected one.
+///
+/// A web view stays in the window for as long as its tab is open. Taking it out while the gate was
+/// closed and putting it back could leave the page blank until it was reloaded (14 Dec 2026, NET-05).
 struct WebViewHost: NSViewRepresentable {
-    let webView: WKWebView
+    let webViews: [WKWebView]
+    let selected: WKWebView?
 
     func makeNSView(context: Context) -> NSView {
         let container = NSView()
-        show(in: container)
+        update(container)
         return container
     }
 
-    /// Runs when the selected tab changes. SwiftUI keeps the view from `makeNSView`, so returning the
-    /// web view itself there left the first tab's page on screen under every other tab's address
+    /// Also runs when the selected tab changes. SwiftUI keeps the view from `makeNSView`, so returning
+    /// the web view itself there left the first tab's page on screen under every other tab's address
     /// (UI-01; found 14 Dec 2026).
-    func updateNSView(_ container: NSView, context: Context) { show(in: container) }
+    func updateNSView(_ container: NSView, context: Context) { update(container) }
 
-    private func show(in container: NSView) {
-        guard container.subviews != [webView] else { return }
-        container.subviews.forEach { $0.removeFromSuperview() }
-        webView.frame = container.bounds
-        webView.autoresizingMask = [.width, .height]
-        container.addSubview(webView)
+    /// Each web view gets a holder to hide: its own `isHidden` belongs to its tab, which sets it when
+    /// the gate closes (`BrowserTabController.suspendContent`).
+    private func update(_ container: NSView) {
+        for holder in container.subviews where !webViews.contains(where: { $0.superview === holder }) {
+            holder.removeFromSuperview()
+        }
+        for webView in webViews {
+            if webView.superview?.superview !== container {
+                let holder = NSView(frame: container.bounds)
+                holder.autoresizingMask = [.width, .height]
+                holder.isHidden = true
+                webView.frame = holder.bounds
+                webView.autoresizingMask = [.width, .height]
+                holder.addSubview(webView)
+                container.addSubview(holder)
+            }
+            let hide = webView !== selected
+            if let holder = webView.superview, holder.isHidden != hide { holder.isHidden = hide }
+        }
     }
 }

@@ -2,7 +2,7 @@
 
 macOS 27.2.1, Debug build. Wi-Fi (`en0`) is this Mac's only live network.
 
-**Result: the first trial found a tunnel that never came back. After the fix (extension 0.1.6), 10 of 10 cycles recovered with no leak.** Sleep and wake also recover, 3 of 3, in Nameless-only mode. The spec's 50 cycles are still to do.
+**Result: the first trial found a tunnel that never came back. After the fix (extension 0.1.6), 10 of 10 cycles recovered with no leak.** In Nameless-only mode the tunnel also came back after sleep, 3 of 3, **but a page on screen could stay blank until it was reloaded**. Fixed, and checked over 11 Wi-Fi drops; not yet checked over a sleep (see below). The spec's 50 cycles are still to do.
 
 ## Method
 
@@ -52,9 +52,30 @@ The [fail-closed self-test](NET-01.md) was run again on 0.1.6, because the fix c
 
 - **The tunnel came back by itself each time.** The gate reopens only after a fresh handshake and Mullvad's exit check, so pages were not shown before that.
 - **Nothing outside the tunnel** in 873 samples of every socket of Nameless and its WebKit processes: loopback and the relay only.
-- After the second wake the gate logged opened, closed and opened again within 0.1 s. Several overlapping checks finished together and one had older evidence. It is safe, because an open gate always has fresh evidence of its own, but a page can flicker.
+- After the second wake the gate logged opened, closed and opened again within 0.1 s. This was first recorded here as harmless. It was not: see the next section.
 
 Not covered here: sleeps longer than two minutes, maintenance (dark) wakes, which did not happen in these runs, and sleep in whole-Mac mode.
+
+## Pages that stayed blank (found and fixed 14 December 2026)
+
+**Seen.** After those sleeps a page on screen was blank although the tunnel was back and the gate open. After 4 more Wi-Fi cycles a long Wikipedia page was blank again. Refresh brought it back. Nothing leaked; the page was just not drawn.
+
+**What happened.** The window took the page's web view out while the gate was closed and put it back when the gate opened. WebKit then hides the page until its process sends a new frame. Sometimes that frame never came, even with the window in front and the process at full priority (in one case 16 s, until Refresh). Why the process did not answer is inside WebKit and not known.
+
+**The fix.** `WebViewHost` keeps each tab's web view in the window for as long as the tab is open. While the gate is closed the page is hidden and the opaque blocked screen covers it. WebKit's wait for a new frame no longer happens on a reconnect.
+
+**Checked in the app** with the same Wikipedia page, Wi-Fi off for 5 s at a time (once for 12 s):
+
+| Build | Result |
+|---|---|
+| Before the fix | Blank after 1 of 2 drops on a freshly loaded page. Bringing the window to the front did not help |
+| After the fix | 11 drops, some with the window in front and some with it covered. The page was there each of the 4 times it was looked at, and it scrolled. Nothing outside the tunnel; gate closed within 0.3 s, reopened in 2.2 to 10.1 s |
+
+The fault was intermittent before the fix, so this is good evidence, not proof. In the 12 s drop the window showed only the blocked screen.
+
+**A second fault, fixed on the way.** One network change starts several overlapping checks, and an older one could close or reopen the gate after a newer one had opened it, voiding the passes pages hold. Each check in `NetworkGuardian` now takes a number, and an earlier one cannot overrule a later one. An open gate is extended, not reopened. Unit tests cover this; two fail on the old code. It was first taken for the cause of the blank pages, but they still happened with it fixed.
+
+**Testing this.** macOS does not draw windows that are covered or behind the lock screen, which looks exactly like the fault. Check with the screen unlocked and the window in front. The offline harness (`NAMELESS_HARNESS_DROPS`) did not reproduce it.
 
 ## Not covered
 
@@ -62,4 +83,4 @@ Not covered here: sleeps longer than two minutes, maintenance (dark) wakes, whic
 - **50 cycles**, as the spec asks; switching to a different Wi-Fi network or to Ethernet; 100% packet loss with Wi-Fi still up.
 - **Short leaks:** the spec asks for a page polling every 200 ms. These probes start every 0.5 s and need a full HTTPS answer to count as a leak, so a brief burst of packets would be missed. That needs a packet capture (`sudo tcpdump`).
 - **`reasserting`:** the spec asks the provider to set it while reconnecting. It does not, so macOS shows "Connected" during recovery. Leaving the connected state is when Wi-Fi-bound sockets leaked in NET-01, so this has to be measured before it is turned on.
-- **Overlapping gate checks:** one switch triggers several re-checks at once. They agree, but each makes its own requests.
+- **Overlapping gate checks:** one switch still triggers several re-checks at once, and each makes its own requests.

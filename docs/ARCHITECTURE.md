@@ -73,7 +73,7 @@ Each module maps to a boundary from spec §17.3. Modules talk through protocols 
 | `WireGuardEngine` | not created | Adapter around GotaTun (preferred) or WireGuardKit | Blocked on Q14 spike |
 | `ContentShield` | not created | Filter ingestion, `WKContentRuleList` compilation | Phase 4 |
 | `PermissionPolicy` | `Sources/PermissionPolicy` | Default-deny decisions, session-only grant table, prompt rate limit | Built and unit-tested; prompt UI not built, so every prompt resolves to deny |
-| `DownloadProtection` | `Sources/DownloadProtection` | Download state machine, filename sanitising, type sniffing | Built and unit-tested; downloads are refused until the confirmation UI exists |
+| `DownloadProtection` | `Sources/DownloadProtection` | Download state machine, filename sanitising, type sniffing | Built and unit-tested; used by `BrowserCore/Downloads.swift` |
 | `SecurityDashboard` | not created | Truthful display of verified controls | Phase 5 |
 | `Diagnostics` | `Sources/Diagnostics` | Redacted, event-code-only logging | Built |
 | `TorController` | not created | Optional Tor subsystem | Phase 6, after the core passes |

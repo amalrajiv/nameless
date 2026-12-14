@@ -37,6 +37,7 @@ A WireGuard relay, DNS server and web server inside the test process; their name
 ## Found and fixed on the way
 
 - **The page did not follow the selected tab (UI-01, older than this mode).** Selecting a tab changed the address bar but left the first tab's page on screen, so one site's page appeared under another site's address. `WebViewHost` kept the first web view it was given. It now swaps the page with the tab; checked live.
+- **Quiet connections were cut after 30 s** (a paused video, a waiting download). Fixed with TCP keep-alive: [DOWNLOADS](DOWNLOADS.md).
 - **Keychain.** The data-protection keychain refused Nameless (-34018) until the app had a `keychain-access-groups` entitlement.
 - **Proxy read-back.** macOS always reads `ProxyConfiguration.excludedDomains` back as empty, even after it is set. The gate therefore checks one proxy, no fallback and no domain limits, and cannot check for exceptions. Nameless never sets any.
 
@@ -44,7 +45,8 @@ A WireGuard relay, DNS server and web server inside the test process; their name
 
 - **Very short connections:** sockets were sampled about five times a second. A packet capture (`sudo tcpdump`) would settle it.
 - **`trustd` over time:** one session without a fetch does not mean it never fetches. When it does, it uses the normal connection and can name a certificate or its issuer.
-- **Long sleeps** (three short ones passed: [NET-05](NET-05.md)); other networks; more than 3 cycles.
+- **Long sleeps** (the tunnel came back after three short ones, but a page could stay blank, since fixed: [NET-05](NET-05.md)); other networks; more than 3 cycles.
 - **Switching modes** with the button in Settings. The whole-Mac mode itself was not rerun after this change.
-- **Downloads, service workers, push:** refused or unavailable today.
+- **Downloads:** a WebKit test shows they use the tunnel; one file saved from a real site ([DOWNLOADS](DOWNLOADS.md)).
+- **Service workers, push:** unavailable today.
 - **A compromised WebKit process** could open its own connection. In whole-Mac mode that would still go through the tunnel; here it would not.

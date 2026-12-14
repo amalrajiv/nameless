@@ -9,7 +9,9 @@ import SessionIsolation
 final class StringSchemeHandler: NSObject, WKURLSchemeHandler {
     static let scheme = "nameless-test"
     func webView(_ webView: WKWebView, start task: any WKURLSchemeTask) {
-        let html = Data("<!doctype html><title>Scheme OK</title><p>hello</p>".utf8)
+        let driveBy = "<a id=a download=drive-by.txt>x</a><script>a.href = URL.createObjectURL(new Blob(['x'])); a.click()</script>"
+        let body = task.request.url?.path == "/drive-by.html" ? driveBy : "<p>hello</p>"
+        let html = Data("<!doctype html><title>Scheme OK</title>\(body)".utf8)
         task.didReceive(URLResponse(url: task.request.url!, mimeType: "text/html", expectedContentLength: html.count, textEncodingName: "utf-8"))
         task.didReceive(html)
         task.didFinish()

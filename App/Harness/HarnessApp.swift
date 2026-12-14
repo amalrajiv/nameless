@@ -21,8 +21,52 @@ import GuardianTestSupport
 @main
 struct NamelessHarnessApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+    private static let tunnel = FakeTunnel()
+    private static let guardian = NetworkGuardian.withFake(tunnel)
+
+    /// `open -a NamelessHarness --env NAMELESS_HARNESS_DROPS=4`: the fake tunnel drops and returns
+    /// that many times, in the bursts of overlapping checks a real network change or wake causes.
+    /// The page on screen must come back each time. Run it with the screen unlocked: macOS draws
+    /// nothing behind the lock screen, which looks just like a page that stayed blank.
+    private static func dropTunnel() async {
+        guard let drops = ProcessInfo.processInfo.environment["NAMELESS_HARNESS_DROPS"].flatMap(Int.init) else { return }
+        // WebKit does not draw a window that others cover, which looks just like the fault.
+        // So: on top, on every Space, in a corner.
+        for window in NSApp.windows where window.isVisible {
+            window.level = .statusBar
+            window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+            if let screen = NSScreen.screens.first {
+                window.setFrameOrigin(NSPoint(x: screen.visibleFrame.maxX - window.frame.width, y: screen.visibleFrame.minY))
+            }
+            window.orderFrontRegardless()
+        }
+        try? await Task.sleep(for: .seconds(4))
+        func burst(_ checks: Int) async {
+            for _ in 0..<checks {
+                Task { await guardian.invalidate(.networkPathChanged); await guardian.refreshUntilHandshake() }
+                try? await Task.sleep(for: .milliseconds(120))
+            }
+        }
+        for _ in 0..<drops {
+            tunnel.update { $0.exit = .unknown; $0.handshakeAge = nil; $0.exitDelay = .milliseconds(700) }
+            await burst(3)
+            try? await Task.sleep(for: .seconds(3))
+            tunnel.update { $0.exit = .mullvadExit; $0.handshakeAge = .seconds(1); $0.exitDelay = .milliseconds(300) }
+            await burst(4)
+            try? await Task.sleep(for: .seconds(2))
+            // Closed and open again within milliseconds, twice.
+            tunnel.update { $0.exitDelay = .zero }
+            for pause in [100, 300, 150, 500, 0] {
+                await guardian.invalidate(.networkPathChanged)
+                await guardian.refresh()
+                try? await Task.sleep(for: .milliseconds(pause))
+            }
+            try? await Task.sleep(for: .seconds(2))
+        }
+    }
+
     @State private var model = BrowserModel(
-        guardian: NetworkGuardian.withFake(FakeTunnel()),
+        guardian: Self.guardian,
         environment: TabEnvironment(
             scope: .offlineHarness(scheme: HarnessSchemeHandler.scheme),
             schemeHandlers: [HarnessSchemeHandler.scheme: HarnessSchemeHandler()],
@@ -33,7 +77,9 @@ struct NamelessHarnessApp: App {
                 proxy.excludedDomains = ["127.0.0.1", "localhost"]
                 store.proxyConfigurations = [proxy]
             },
-            homeURL: URL(string: "\(HarnessSchemeHandler.scheme)://test/index.html"),
+            // With simulated drops, start on a page that is slow to draw: quick ones always recover.
+            homeURL: URL(string: "\(HarnessSchemeHandler.scheme)://test/"
+                + (ProcessInfo.processInfo.environment["NAMELESS_HARNESS_DROPS"] == nil ? "index.html" : "heavy.html")),
             // Control runs only: `open -a NamelessHarness --env NAMELESS_HARNESS_NO_RULES=1`.
             disableContentRules: ProcessInfo.processInfo.environment["NAMELESS_HARNESS_NO_RULES"] == "1"
         )
@@ -49,6 +95,7 @@ struct NamelessHarnessApp: App {
             )
             .frame(minWidth: 820, minHeight: 600)
             .task { await model.start() }
+            .task { await Self.dropTunnel() }
         }
         .restorationBehavior(.disabled)
         .commands {

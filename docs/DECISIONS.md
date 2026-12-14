@@ -24,8 +24,8 @@ There is no tunnel implementation yet, so the production Guardian is wired to `U
 ## D-007 Permission prompts (updated 13 Dec 2026)
 Was: prompts resolved to deny because no prompt UI existed. Now a native sheet names the top-level origin, keeps its buttons disabled for 500 ms after showing and after any focus change, allows one prompt at a time, and treats Esc or closing as "Don't Allow". Answers last only for the capsule. Not yet shown live: it needs an https page, which needs the tunnel.
 
-## D-008 Downloads refused until confirmation UI exists
-`DownloadProtection` logic exists, but the WebKit glue cancels every download until the confirmation sheet and save panel are built (PD-02). Stricter than the spec.
+## D-008 Downloads are confirmed one at a time (updated 14 Dec 2026)
+Was: every download refused, because no confirmation UI existed. Now a sheet names the file and the site, and the user picks where it goes in the save panel. Nothing is written before that. The file arrives in a private staging folder, must carry macOS's quarantine mark, loses its where-from address, and is checked against its claimed type before it is moved. Software, and files that are not what they claim, need a second decision. Nameless never opens a file. A download that no click started is refused, and one still running is cancelled when the gate closes. If the site hangs up while the question is open, the file is fetched again after the yes, once, and must be the same offer. Checked live with one file ([DOWNLOADS](experiments/DOWNLOADS.md)).
 
 ## D-009 Not registered for http/https URL types yet
 Registering as a browser may change ITP defaults (Q1) and enables external URL intake (APP-04). The intake validator and queue are built and tested, but `CFBundleURLTypes` is not declared until Q1 has run.

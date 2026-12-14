@@ -33,6 +33,10 @@ final class FakeInternet: @unchecked Sendable {
     /// Body for each path; `/echo` returns the request body.
     var pages: [String: Data] = ["/": Data("<title>through the tunnel</title>".utf8)]
 
+    /// Paths whose first answer is cut off: the headers and half the body arrive, then a reset.
+    var cutOnce: Set<String> = []
+    private var cutting: Set<UInt32> = []
+
     let configuration: WireGuardConfiguration
 
     init() async throws {
@@ -154,12 +158,21 @@ final class FakeInternet: @unchecked Sendable {
                 _paths.append(path)
                 let page = path == "/echo" ? Data(body) : pages[path] ?? Data()
                 outgoing[id] = Data("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: \(page.count)\r\nConnection: close\r\n\r\n".utf8) + page
+                if cutOnce.remove(path) != nil {
+                    outgoing[id]!.removeLast(page.count / 2)
+                    cutting.insert(id)
+                }
             }
             if let pending = outgoing[id] {
                 let sent = web.send(pending, on: id)
                 outgoing[id] = Data(pending.dropFirst(sent))
                 if sent == pending.count {
-                    web.release(id, reset: false)
+                    if cutting.remove(id) != nil {
+                        // Let it arrive first.
+                        queue.asyncAfter(deadline: .now() + .milliseconds(200)) { [self] in web.release(id, reset: true) }
+                    } else {
+                        web.release(id, reset: false)
+                    }
                     requests[id] = nil; outgoing[id] = nil
                     listen()
                 }

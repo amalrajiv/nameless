@@ -33,11 +33,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Self.clearOpenPanelMemory()
     }
 
-    /// The open panel remembers the last folder it showed (`NSOSPLastRootDirectory`, a bookmark) in
+    /// The open and save panels remember the last folder they showed (`NSOSPLastRootDirectory`, a bookmark) in
     /// the app's preferences: here, where the user kept their WireGuard .conf file. Nameless has no
     /// use for it, so it is cleared at launch and quit.
     static func clearOpenPanelMemory() {
-        for key in ["NSOSPLastRootDirectory", "NSNavLastRootDirectory", "NSNavPanelExpandedSizeForOpenMode", "NSNavPanelExpandedStateForSaveMode"] {
+        for key in ["NSOSPLastRootDirectory", "NSNavLastRootDirectory", "NSNavPanelExpandedSizeForOpenMode", "NSNavPanelExpandedStateForSaveMode",
+                    "NSNavPanelExpandedSizeForSaveMode", "NSNavLastCurrentDirectory", "NSNavLastUserSetHideExtensionButtonState"] {
             UserDefaults.standard.removeObject(forKey: key)
         }
     }

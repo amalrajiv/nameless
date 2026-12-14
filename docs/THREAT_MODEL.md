@@ -37,7 +37,7 @@ Method: STRIDE on flows that cross a trust boundary; LINDDUN GO from three obser
 |---|---|---|---|
 | F6 | WebContent → navigation delegate | Main-frame `data:`/`javascript:`/`file:` blocked; private/loopback hosts blocked in all frames; `.onion` refused outside Tor mode; every decision re-checks the latch | `NavigationPolicyTests`, `HostClassifierTests` |
 | F7 | WebContent → permission delegates | Default deny; cross-origin frames denied; prompt treated as deny until the prompt UI exists | `PermissionPolicyTests` |
-| F8 | WebContent → download delegates | Every download refused until PD-02 UI exists; filename sanitising and type sniffing ready | `FilenameSanitizerTests`, `FileTypePolicyTests`, `DownloadLifecycleTests` |
+| F8 | WebContent → download delegates | User confirms each download; none without a click; staging, quarantine, cleaned names, type check; never opened (D-008). One file checked live | `FilenameSanitizerTests`, `FileTypePolicyTests`, `DownloadLifecycleTests`, `DownloadTests` |
 | F9 | Networking process → TLS challenge | Failed `SecTrust` evaluation cancels; deprecated TLS refused; no `.useCredential` for a failed trust | `TrustDecisionTests` + code review |
 | F10 | App → logs | Event codes only; no URL, host, title, filename or IP at any privacy level | `scripts/lint-logging.sh`; Q26 manual |
 

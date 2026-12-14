@@ -71,6 +71,8 @@ final class BrowserModel {
     /// Setup and controls for the mode in use; the other one is `nil`. In the harness both are.
     let tunnelSetup: TunnelSetup?
     let appTunnelSetup: AppTunnelSetup?
+    /// Every tab's downloads, in memory only.
+    let downloads = DownloadCenter()
     /// Compiled content rules. No tab is created until they are ready (fail-closed).
     let contentShield = ContentShield()
     private(set) var contentShieldFailed = false
@@ -202,7 +204,7 @@ final class BrowserModel {
                     tab.controller = try BrowserTabController(
                         capsule: tab.capsule, latch: guardian.latch, ruleLists: ruleLists,
                         scope: environment.scope, schemeHandlers: environment.schemeHandlers,
-                        prepareStore: environment.prepareStore
+                        downloads: downloads, prepareStore: environment.prepareStore
                     )
                     if tab.pendingURL == nil { tab.pendingURL = environment.homeURL }
                 }
@@ -246,6 +248,7 @@ final class BrowserModel {
     /// ISO-05 New Session: destroy every capsule, release every store, forget queued URLs.
     func newSession() {
         registry.destroyAll()
+        downloads.wipe()
         externalQueue.clear()
         for tab in tabs { tab.controller = nil }
         tabs.removeAll()
