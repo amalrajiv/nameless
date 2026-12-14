@@ -113,3 +113,16 @@ The user chose DuckDuckGo; Brave Search, Startpage, Mojeek and "off" are in Sett
 - **Zoom** is per tab and not saved. A page can tell that it is zoomed.
 
 Lockdown mode also removes `FileReader` (checked 15 Dec 2026: present in the other modes). Sites that use it for previews or drag-and-drop uploads say the browser is not supported; a plain "Choose File" button works. For a later per-site exception: setting the mode back to `.none` on a configuration that started in `.lockdown` did not bring `FileReader` back, so such a tab needs a configuration of its own.
+
+## D-031 Bookmarks are the only thing Nameless saves about sites
+The user chose: one encrypted file (AES-256-GCM) in Nameless's container, with the key in the data-protection keychain, readable only while this Mac is unlocked, never synced. The file grows in 4 KB steps, so its size does not show how many bookmarks there are. Nothing is written before the first bookmark. A file that cannot be read (locked keychain, missing key, damage) is never overwritten: adding is refused until the user tries again or starts over. Bookmarks do not survive a move to another Mac, because the key does not. New Session does not delete them. Lists always show the address under the title, since a title can claim to be any site.
+An empty tab shows the bookmarks, drawn by Nameless; no page is loaded.
+Reopen Closed Tab keeps the last 10 addresses in memory, until New Session or quit. The tab itself is gone: it reopens without cookies or sign-ins.
+
+## D-032 Save as PDF instead of Print
+Opening macOS's print panel makes the app look for printers on the local network (`_ipp._tcp`, `_ipps._tcp`, seen 15 Dec 2026). That is traffic outside the tunnel, and macOS then asks to give the app lasting access to the local network, which Nameless exists to keep pages away from. It also started macOS's print service, and macOS keeps a list of print jobs. So Nameless has no print panel and no print entitlement. Save as PDF makes printed pages without any of that; the user prints from Preview.
+
+## D-033 Nothing but the page rules protects this Mac from a page
+macOS does not send requests for this Mac's own addresses to a proxy, whatever the proxy configuration says (measured 15 Dec 2026, URLSession and WebKit): 127.0.0.0/8, `localhost`, `::1`, `0.0.0.0`, `::`, 169.254.0.0/16, and this Mac's own IPv4 and IPv6 addresses, public ones included. Other devices on the same network do go to the proxy, which refuses them. The earlier test for this passed only because nothing was listening on the port it tried.
+So CS-03 rests on the content rules and the navigation policy there. `ThisMacTests` has a page try 15 spellings of this Mac's address, with up to 9 kinds of request each, directly and through a public site's redirect: nothing arrives with the rules, and 139 requests arrive without them.
+The gap was this Mac's own public IPv6 address, which looks like any other. Every address written as IPv6 numbers is now refused. Sites use names. Not covered: a Mac that has a public IPv4 address of its own (rare behind a home router), and a compromised WebKit process, which rules do not bind.

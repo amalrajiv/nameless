@@ -192,6 +192,36 @@ public final class BrowserTabController: NSObject {
         continuation.resume(returning: files)
     }
 
+    // MARK: Save as PDF
+
+    /// Writes the page to `file` as a PDF in printed pages. Nameless has no print panel: opening one
+    /// makes the app look for printers on the local network, outside the tunnel (D-032).
+    public func savePDF(to file: URL) async -> Bool {
+        guard mayProceed, committedURL != nil, let window = webView.window else { return false }
+        let info = NSPrintInfo(dictionary: [.jobDisposition: NSPrintInfo.JobDisposition.save, .jobSavingURL: file])
+        info.horizontalPagination = .fit
+        info.verticalPagination = .automatic
+        info.isVerticallyCentered = false
+        let operation = webView.printOperation(with: info)
+        operation.jobTitle = suggestedPDFName
+        operation.showsPrintPanel = false
+        operation.showsProgressPanel = false
+        // WebKit gives the print view no size of its own, and nothing is drawn without one.
+        operation.view?.frame = webView.bounds
+        let observer = PrintObserver()
+        let saved = await withCheckedContinuation { continuation in
+            observer.continuation = continuation
+            operation.runModal(for: window, delegate: observer, didRun: #selector(PrintObserver.didRun(_:success:context:)), contextInfo: nil)
+        }
+        return saved && FileManager.default.fileExists(atPath: file.path)
+    }
+
+    /// The page's title as a safe file name.
+    public var suggestedPDFName: String {
+        let name = title.isEmpty ? (originDisplay?.summary ?? "Page") : title
+        return FilenameSanitizer.sanitize(String(name.prefix(80)) + ".pdf").filename
+    }
+
     // MARK: Find and zoom
 
     /// Selects the next match and scrolls to it, starting over at the end. Returns whether there is one.
@@ -690,5 +720,17 @@ extension BrowserTabController {
         components.host = origin.host
         if origin.port != 0 { components.port = origin.port }
         return OriginDisplay.make(for: components.url)?.summary ?? "an unknown site"
+    }
+}
+
+/// Reports the end of a print operation, which AppKit does through a selector and, when it has been
+/// drawing on a thread of its own, from that thread.
+private final class PrintObserver: NSObject, @unchecked Sendable {
+    /// Set once, before the operation starts; used once, when it ends.
+    var continuation: CheckedContinuation<Bool, Never>?
+
+    @objc func didRun(_ operation: NSPrintOperation, success: Bool, context: UnsafeMutableRawPointer?) {
+        continuation?.resume(returning: success)
+        continuation = nil
     }
 }

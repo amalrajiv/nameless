@@ -26,6 +26,7 @@ struct BrowserWindow: View {
                 TabStrip(model: model)
                 // Always visible: never moved into a toolbar overflow menu.
                 ZoomButton(controller: activeController)
+                BookmarksButton(model: model)
                 DownloadsButton(center: model.downloads)
                 GuardianBadge(state: model.guardianState, isFakeTunnel: harnessBanner != nil)
                     .font(.callout)
@@ -61,7 +62,7 @@ struct BrowserWindow: View {
                 NavigationButtons(controller: activeController)
             }
             ToolbarItem(placement: .principal) {
-                AddressBar(controller: activeController, feedback: model.addressFeedback,
+                AddressBar(model: model, controller: activeController, feedback: model.addressFeedback,
                            focusRequests: model.addressFocusRequests) { text in
                     model.submitAddress(text)
                 }
@@ -153,6 +154,8 @@ struct BrowserWindow: View {
             if let controller = activeController {
                 if let failure = controller.failure {
                     ErrorPage(failure: failure, url: controller.failedURL) { controller.reload() }
+                } else if controller.committedURL == nil {
+                    StartPage(model: model)
                 }
             } else {
                 GateBlockedView(
@@ -242,6 +245,7 @@ struct NavigationButtons: View {
 
 /// UI-01: shows the committed origin when not editing; never suggests, never sends keystrokes anywhere.
 struct AddressBar: View {
+    let model: BrowserModel
     let controller: BrowserTabController?
     let feedback: String?
     var focusRequests = 0
@@ -274,6 +278,7 @@ struct AddressBar: View {
                     .background(.orange.opacity(0.25), in: .rect(cornerRadius: 3))
                     .help("This address contains international characters, shown in punycode (xn--) form so look-alike names are visible.")
             }
+            if !isEditing { BookmarkStar(model: model) }
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
@@ -331,6 +336,17 @@ struct TabStrip: View {
                     TabButton(title: tab.title, isSelected: tab.id == model.selectedTabID,
                               select: { model.selectedTabID = tab.id },
                               close: { model.close(tab) })
+                        // Only the tab's number travels with the drag, never its title or address.
+                        .draggable(tab.id.uuidString) { Text("Tab").padding(6) }
+                        .dropDestination(for: String.self) { dropped, _ in
+                            guard let id = dropped.first.flatMap(UUID.init(uuidString:)) else { return false }
+                            withAnimation { model.move(id, to: tab.id) }
+                            return true
+                        }
+                        .contextMenu {
+                            Button("Close Tab") { model.close(tab) }
+                            Button("Close Other Tabs") { model.closeOthers(than: tab) }.disabled(model.tabs.count < 2)
+                        }
                 }
                 Button { model.newTab() } label: { Image(systemName: "plus") }
                     .buttonStyle(.borderless)

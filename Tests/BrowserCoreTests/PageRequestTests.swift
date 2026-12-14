@@ -1,6 +1,7 @@
 import AppKit
 import GuardianTestSupport
 import NetworkGuardian
+import PDFKit
 import SessionIsolation
 import Testing
 import WebKit
@@ -207,6 +208,19 @@ struct PageRequestTests {
         #expect(try await selected()?.hasPrefix("FOX@") == true)
         #expect(await !page.tab.find("badger"))
         #expect(await !page.tab.find(""))
+    }
+
+    @Test func aPageIsSavedAsAPDFWithItsText() async throws {
+        let page = try await Page()
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("nameless-\(UUID().uuidString).pdf")
+        defer { try? FileManager.default.removeItem(at: file) }
+        #expect(page.tab.suggestedPDFName == "Ready.pdf")
+        #expect(await page.tab.savePDF(to: file))
+        let document = try #require(PDFDocument(url: file))
+        #expect(document.pageCount == 1 && document.string?.contains("The fox met another fox") == true)
+        await page.guardian.invalidate(.networkPathChanged)
+        page.registry.apply(.blocked([.invalidated]))
+        #expect(await !page.tab.savePDF(to: file), "not while browsing is blocked")
     }
 
     @Test func zoomMovesInStepsAndStops() async throws {

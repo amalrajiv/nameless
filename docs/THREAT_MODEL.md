@@ -41,6 +41,7 @@ Method: STRIDE on flows that cross a trust boundary; LINDDUN GO from three obser
 | F9 | Networking process → TLS challenge | Failed `SecTrust` evaluation cancels; deprecated TLS refused; no `.useCredential` for a failed trust | `TrustDecisionTests` + code review |
 | F11 | WebContent → upload panel | Only after a user gesture; the panel names the site; the page gets only the files picked (D-030) | `PageRequestTests`; live 15 Dec 2026: one test file picked in the panel and sent to a practice site through the tunnel |
 | F12 | WebContent → message boxes | The page's words are cleaned, shortened and set under the site's name; other sites' frames refused; can be stopped | `PageRequestTests` |
+| F13 | WebContent → services on this Mac | Every spelling of this Mac's addresses blocked, also after redirects. The tunnel is no barrier here (D-033) | `ThisMacTests`, `BuiltInRulesTests` |
 | F10 | App → logs | Event codes only; no URL, host, title, filename or IP at any privacy level | `scripts/lint-logging.sh`; Q26 manual |
 
 ## Nameless-only mode (default since 14 December 2026, D-024)

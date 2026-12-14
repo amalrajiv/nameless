@@ -81,7 +81,8 @@ struct NamelessHarnessApp: App {
             homeURL: URL(string: "\(HarnessSchemeHandler.scheme)://test/"
                 + (ProcessInfo.processInfo.environment["NAMELESS_HARNESS_DROPS"] == nil ? "index.html" : "heavy.html")),
             // Control runs only: `open -a NamelessHarness --env NAMELESS_HARNESS_NO_RULES=1`.
-            disableContentRules: ProcessInfo.processInfo.environment["NAMELESS_HARNESS_NO_RULES"] == "1"
+            disableContentRules: ProcessInfo.processInfo.environment["NAMELESS_HARNESS_NO_RULES"] == "1",
+            bookmarks: { .inMemory() }
         )
     )
 
@@ -96,6 +97,15 @@ struct NamelessHarnessApp: App {
             .frame(minWidth: 820, minHeight: 600)
             .task { await model.start() }
             .task { await Self.dropTunnel() }
+            .task {
+                // `--env NAMELESS_HARNESS_PDF=1`: does saving work in the sandbox, without the print entitlement?
+                guard ProcessInfo.processInfo.environment["NAMELESS_HARNESS_PDF"] != nil else { return }
+                try? await Task.sleep(for: .seconds(4))
+                let file = FileManager.default.temporaryDirectory.appendingPathComponent("page.pdf")
+                let saved = await model.activeController?.savePDF(to: file) ?? false
+                model.addressFeedback = "PDF saved: \(saved), \((try? Data(contentsOf: file))?.count ?? 0) bytes"
+                try? FileManager.default.removeItem(at: file)
+            }
         }
         .restorationBehavior(.disabled)
         .commands {

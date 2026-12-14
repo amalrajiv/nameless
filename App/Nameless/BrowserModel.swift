@@ -9,6 +9,7 @@ import ContentShield
 import NetworkGuardian
 import SessionIsolation
 import TunnelController
+import UniformTypeIdentifiers
 import WebKit
 
 /// How tabs are built. Production: the web, no test scheme, no home page.
@@ -21,6 +22,8 @@ struct TabEnvironment {
     var homeURL: URL?
     /// DEBUG harness only: run without content rules, as the control for rule tests.
     var disableContentRules = false
+    /// The harness keeps bookmarks in memory only.
+    var bookmarks: (() -> BookmarkStore)?
 
     @MainActor static var production: TabEnvironment { TabEnvironment() }
 }
@@ -68,6 +71,54 @@ final class BrowserModel {
     var activeController: BrowserTabController? {
         guard isProtected, !contentShieldFailed, let controller = selectedTab?.controller, !controller.isSuspended else { return nil }
         return controller
+    }
+
+    // MARK: Bookmarks
+
+    /// The only thing Nameless saves about sites, and only what the user picks (D-031).
+    let bookmarks: BookmarkStore
+    var isShowingBookmarks = false
+
+    var currentBookmark: Bookmark? { bookmarks.bookmark(for: activeController?.committedURL) }
+    var canBookmark: Bool {
+        guard let controller = activeController, controller.failure == nil else { return false }
+        return ["http", "https"].contains(controller.committedURL?.scheme?.lowercased() ?? "")
+    }
+
+    func toggleBookmark() {
+        guard canBookmark, let controller = activeController, let url = controller.committedURL else { return }
+        if let kept = currentBookmark {
+            bookmarks.remove(kept.id)
+        } else if !bookmarks.add(title: controller.title, url: url) {
+            isShowingBookmarks = true // says what is wrong
+        }
+    }
+
+    func open(_ bookmark: Bookmark, inNewTab: Bool = false) {
+        isShowingBookmarks = false
+        if inNewTab { newTab() }
+        open(bookmark.url)
+    }
+
+    // MARK: Save as PDF
+
+    func savePDF() {
+        guard let controller = activeController, controller.committedURL != nil else { return }
+        let panel = NSSavePanel()
+        panel.message = "Saves the page as a PDF. To print it, open it in Preview."
+        panel.nameFieldStringValue = controller.suggestedPDFName
+        panel.allowedContentTypes = [.pdf]
+        panel.directoryURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
+        panel.canCreateDirectories = true
+        panel.showsTagField = false
+        panel.begin { [weak self] response in
+            AppDelegate.clearOpenPanelMemory()
+            guard response == .OK, let file = panel.url else { return }
+            Task { @MainActor in
+                let saved = await controller.savePDF(to: file)
+                self?.addressFeedback = saved ? nil : "The PDF could not be saved."
+            }
+        }
     }
 
     // MARK: Find on page
@@ -138,6 +189,7 @@ final class BrowserModel {
         self.environment = environment
         self.tunnelSetup = tunnelSetup
         self.registry = CapsuleRegistry(latch: guardian.latch)
+        bookmarks = environment.bookmarks?() ?? .production()
         newTab()
     }
 
@@ -287,11 +339,59 @@ final class BrowserModel {
     }
 
     func close(_ tab: Tab) {
+        guard let index = tabs.firstIndex(where: { $0.id == tab.id }) else { return }
+        if let url = tab.controller?.committedURL ?? tab.pendingURL {
+            closedAddresses.append(url)
+            closedAddresses.removeFirst(max(0, closedAddresses.count - 10))
+        }
         registry.destroy(tab.capsule.id)
         tab.controller = nil
-        tabs.removeAll { $0.id == tab.id }
+        tabs.remove(at: index)
         if tabs.isEmpty { newTab() }
-        if selectedTabID == tab.id { selectedTabID = tabs.last?.id }
+        // The tab that took its place, or the one before it.
+        if selectedTabID == tab.id { selectedTabID = tabs[min(index, tabs.count - 1)].id }
+    }
+
+    func closeOthers(than tab: Tab) {
+        for other in tabs where other.id != tab.id { close(other) }
+        selectedTabID = tab.id
+    }
+
+    /// Addresses of the last closed tabs, newest last. In memory only, and gone with New Session. The
+    /// tabs themselves are gone for good: a reopened one starts without cookies or sign-ins.
+    private var closedAddresses: [URL] = []
+    var canReopenTab: Bool { !closedAddresses.isEmpty }
+
+    func reopenClosedTab() {
+        guard let url = closedAddresses.popLast() else { return }
+        newTab()
+        open(url)
+    }
+
+    /// `offset` places to the right, going round at the ends.
+    func selectTab(offset: Int) {
+        guard let index = tabs.firstIndex(where: { $0.id == selectedTabID }) else { return }
+        selectedTabID = tabs[((index + offset) % tabs.count + tabs.count) % tabs.count].id
+    }
+
+    func selectTab(at index: Int) {
+        guard tabs.indices.contains(index) else { return }
+        selectedTabID = tabs[index].id
+    }
+
+    /// Puts a tab where another one is, for dragging in the strip.
+    func move(_ id: Tab.ID, to target: Tab.ID) {
+        guard id != target, let from = tabs.firstIndex(where: { $0.id == id }), let to = tabs.firstIndex(where: { $0.id == target }) else { return }
+        tabs.insert(tabs.remove(at: from), at: to)
+    }
+
+    func canMoveSelectedTab(by offset: Int) -> Bool {
+        tabs.firstIndex { $0.id == selectedTabID }.map { tabs.indices.contains($0 + offset) } ?? false
+    }
+
+    func moveSelectedTab(by offset: Int) {
+        guard let index = tabs.firstIndex(where: { $0.id == selectedTabID }), tabs.indices.contains(index + offset) else { return }
+        tabs.swapAt(index, index + offset)
     }
 
     /// ISO-05 New Session: destroy every capsule, release every store, forget queued URLs.
@@ -300,6 +400,7 @@ final class BrowserModel {
         registry.destroyAll()
         downloads.wipe()
         externalQueue.clear()
+        closedAddresses = []
         for tab in tabs { tab.controller = nil }
         tabs.removeAll()
         addressFeedback = nil
@@ -313,14 +414,19 @@ final class BrowserModel {
         case .failure(let rejection):
             addressFeedback = Self.message(for: rejection)
         case .success(let url):
-            guard let tab = selectedTab else { return }
-            if isProtected, let controller = tab.controller {
-                controller.load(url) // A refusal is shown as the tab's error page.
-                addressFeedback = nil
-            } else {
-                tab.pendingURL = url
-                addressFeedback = "Nothing was loaded. The address will open after the VPN tunnel is verified."
-            }
+            open(url)
+        }
+    }
+
+    /// Opens an address the user chose, in the selected tab.
+    private func open(_ url: URL) {
+        guard let tab = selectedTab else { return }
+        if isProtected, let controller = tab.controller {
+            controller.load(url) // A refusal is shown as the tab's error page.
+            addressFeedback = nil
+        } else {
+            tab.pendingURL = url
+            addressFeedback = "Nothing was loaded. The address will open after the VPN tunnel is verified."
         }
     }
 
@@ -332,7 +438,7 @@ final class BrowserModel {
         case .searchIsOff: return "That is not a web address, and search is off in Settings."
         case .containsUserInfo: return "Addresses with a user name or password are refused."
         case .tooLong: return "That address is too long."
-        case .localNetworkHost: return "Local-network and loopback addresses are blocked."
+        case .localNetworkHost: return "Addresses on your local network, on this Mac, or written as IPv6 numbers are blocked."
         }
     }
 

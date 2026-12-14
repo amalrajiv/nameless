@@ -15,7 +15,7 @@ A WireGuard relay, DNS server and web server inside the test process; their name
 | Names | asked only at the in-tunnel resolver |
 | Tunnel stopped | every request refused, for an invented site and for a real public one |
 | Proxy refuses the login | the request fails; no direct fallback |
-| `192.168.1.1`, `127.0.0.1`, the resolver itself, single-label and `.local` names, a public name that resolves to `192.168.1.1` (DNS rebinding) | refused at once |
+| `192.168.1.1`, the resolver itself, single-label and `.local` names, a public name that resolves to `192.168.1.1` (DNS rebinding) | refused at once. (`127.0.0.1` was listed here too. Wrong: it never reached the proxy, and nothing was listening. See D-033) |
 | Wrong or missing password, UDP or BIND requests, random bytes | refused |
 | Proxy reachable from this Mac's other addresses | no, only 127.0.0.1 |
 
@@ -38,6 +38,7 @@ A WireGuard relay, DNS server and web server inside the test process; their name
 
 - **The page did not follow the selected tab (UI-01, older than this mode).** Selecting a tab changed the address bar but left the first tab's page on screen, so one site's page appeared under another site's address. `WebViewHost` kept the first web view it was given. It now swaps the page with the tab; checked live.
 - **Quiet connections were cut after 30 s** (a paused video, a waiting download). Fixed with TCP keep-alive: [DOWNLOADS](DOWNLOADS.md).
+- **This Mac's own addresses never go to the proxy.** macOS connects to them directly. The page rules keep pages away from them, not the tunnel ([D-033](../DECISIONS.md)).
 - **Keychain.** The data-protection keychain refused Nameless (-34018) until the app had a `keychain-access-groups` entitlement.
 - **Proxy read-back.** macOS always reads `ProxyConfiguration.excludedDomains` back as empty, even after it is set. The gate therefore checks one proxy, no fallback and no domain limits, and cannot check for exceptions. Nameless never sets any.
 
