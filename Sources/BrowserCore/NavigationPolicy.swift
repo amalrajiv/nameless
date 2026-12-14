@@ -5,7 +5,7 @@ public import Foundation
 public struct NavigationRequest: Sendable, Hashable {
     public let url: URL
     public let isMainFrame: Bool
-    /// The user clicked a link (`WKNavigationType.linkActivated`) or submitted a form.
+    /// The user clicked this link or form button, or typed the address. Not a script's click.
     public let isUserInitiated: Bool
 
     public init(url: URL, isMainFrame: Bool, isUserInitiated: Bool) {

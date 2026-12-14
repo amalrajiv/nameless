@@ -107,7 +107,7 @@ enum ErrorText {
         case .userInfoInURL:
             return "The address contains a user name or password, a common way to disguise where a link really goes."
         case .externalSchemeWithoutGesture:
-            return "The page tried to open another app without you clicking anything."
+            return "The page tried to open another app by itself. Nameless asks only when you click the link yourself."
         case .webDisabled:
             return "This test build cannot open web addresses."
         }

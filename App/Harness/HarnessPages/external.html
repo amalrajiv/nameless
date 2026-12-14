@@ -6,4 +6,5 @@
 <li><a href="nameless-no-such-app:hello">unknown scheme</a>: says no app can open it; Open stays disabled</li>
 </ul>
 <p>Without a click, scripts cannot trigger it: <button onclick="setTimeout(()=>location.href='mailto:x@example.invalid',1500)">Try after 1.5 s delay</button> (expected: no sheet)</p>
+<p>A script clicking the link 3 s after you press this: <button onclick="setTimeout(()=>document.querySelector('a').click(),3000)">Fake a click</button> (expected: no sheet)</p>
 <p><a href="index.html">Index</a></p></body></html>

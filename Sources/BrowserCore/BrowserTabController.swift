@@ -376,6 +376,17 @@ public final class BrowserTabController: NSObject {
 // MARK: - WKNavigationDelegate
 
 extension BrowserTabController {
+    /// The user clicked this link or form button, with the mouse or the keyboard.
+    ///
+    /// The navigation type alone does not say so: WebKit also reports `.linkActivated` and
+    /// `.formSubmitted` when a script clicks or submits, with or without the user (found 14 Dec 2026).
+    /// Its button number is 0 for those, also when a script replays a real click event
+    /// (`ClickTests`). It comes from the page's process, so a compromised one could lie about it; the
+    /// question itself is the protection then.
+    static func isUsersClick(_ action: WKNavigationAction) -> Bool {
+        (action.navigationType == .linkActivated || action.navigationType == .formSubmitted) && action.buttonNumber != 0
+    }
+
     /// Whether the current top-level load began as `http://` (TLS-01), across WebKit's own HTTPS
     /// upgrade. WebKit asks the policy again for the upgraded `https://` copy of the same address;
     /// treating that as a fresh HTTPS request lost the fact that the user asked for `http://`, so a
@@ -413,7 +424,7 @@ extension BrowserTabController: WKNavigationDelegate {
         let request = NavigationRequest(
             url: url,
             isMainFrame: isMainFrame,
-            isUserInitiated: navigationAction.navigationType == .linkActivated || navigationAction.navigationType == .formSubmitted
+            isUserInitiated: Self.isUsersClick(navigationAction)
         )
         let decision = NavigationPolicy.decide(request, gateOpen: latch.isOpen, capsuleActive: capsule.mayLoadContent, scope: scope)
 
