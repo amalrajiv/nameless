@@ -257,3 +257,37 @@ struct WebViewFactoryTests {
         #expect(tab.webView.isHidden)
     }
 }
+
+@Suite("Links from other apps (APP-04)")
+struct IncomingLinksTests {
+    @Test func onlyPlainWebAddressesBecomeCards() {
+        var links = IncomingLinks()
+        #expect(links.receive(URL(string: "https://example.com/a")!) == nil)
+        #expect(links.receive(URL(string: "file:///etc/passwd")!) == .unsupportedScheme)
+        #expect(links.receive(URL(string: "javascript:alert(1)")!) == .unsupportedScheme)
+        #expect(links.receive(URL(string: "https://user:pass@example.com/")!) == .containsUserInfo)
+        #expect(links.receive(URL(string: "http://192.168.1.1/")!) == .localNetworkHost)
+        #expect(links.waiting == [URL(string: "https://example.com/a")!])
+    }
+
+    @Test func theSameLinkTwiceIsOneCard() {
+        var links = IncomingLinks()
+        links.receive(URL(string: "https://example.com/")!)
+        links.receive(URL(string: "https://example.com/")!)
+        #expect(links.waiting.count == 1)
+    }
+
+    @Test func aFloodOfLinksIsCapped() {
+        var links = IncomingLinks()
+        for index in 0..<100 { links.receive(URL(string: "https://example.com/\(index)")!) }
+        #expect(links.waiting.count == PendingURLQueue.capacity)
+    }
+
+    @Test func openingOrIgnoringRemovesTheCard() {
+        var links = IncomingLinks()
+        let url = URL(string: "https://example.com/")!
+        links.receive(url)
+        links.remove(url)
+        #expect(links.waiting.isEmpty)
+    }
+}

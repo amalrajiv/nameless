@@ -28,6 +28,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// Links other apps send (APP-04). Held here until the window's model takes them, since macOS can
+    /// send them before any window exists.
+    var receivesLinks: (([URL]) -> Void)? {
+        didSet { if let receivesLinks, !earlyLinks.isEmpty { receivesLinks(earlyLinks); earlyLinks = [] } }
+    }
+    private var earlyLinks: [URL] = []
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        if let receivesLinks { receivesLinks(urls) } else { earlyLinks = Array((earlyLinks + urls).prefix(16)) }
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
         Self.removeSavedState()
         Self.clearOpenPanelMemory()

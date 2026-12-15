@@ -20,6 +20,7 @@ struct NamelessApp: App {
             BrowserWindow(model: model)
                 .frame(minWidth: 720, minHeight: 480)
                 .task { await model.start() }
+                .onAppear { appDelegate.receivesLinks = { model.receive($0) } }
         }
         .restorationBehavior(.disabled)
         .windowStyle(.hiddenTitleBar)

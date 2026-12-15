@@ -196,6 +196,7 @@ struct BrowserWindow: View {
     }
 
     @ViewBuilder private var notices: some View {
+        IncomingLinkCards(model: model)
         if activeController != nil, let feedback = model.addressFeedback {
             HStack(spacing: 10) {
                 Text(feedback).font(.system(size: 13, weight: .medium))

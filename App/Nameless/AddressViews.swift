@@ -284,3 +284,41 @@ struct Tools: View {
             } message: { Text("Sign-ins, cookies and the list of downloads go too. Bookmarks and saved files stay.") }
     }
 }
+
+/// Links other apps sent, each waiting for Open or Ignore (D-040). The owner's part of the address stands
+/// out, and the whole address is there to read, because the app that sent it may not be honest.
+struct IncomingLinkCards: View {
+    let model: BrowserModel
+
+    var body: some View {
+        let waiting = model.incomingLinks.waiting
+        if let url = waiting.first {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Label("A link from another app", systemImage: "arrow.down.forward.app").font(.system(size: 12, weight: .semibold)).foregroundStyle(Look.dim)
+                    Spacer()
+                    if waiting.count > 1 { Text("\(waiting.count - 1) more waiting").font(.system(size: 12)).foregroundStyle(Look.dim) }
+                }
+                if let display = OriginDisplay.make(for: url) {
+                    HStack(spacing: 6) {
+                        SecurityIcon(display: display).font(.system(size: 11, weight: .semibold))
+                        OriginText(display: display).font(.system(size: 15, weight: .semibold))
+                        InternationalBadge(display: display)
+                    }
+                    Text(display.editableText).font(.system(size: 12).monospaced()).foregroundStyle(Look.dim)
+                        .lineLimit(2).truncationMode(.middle).textSelection(.enabled)
+                }
+                HStack {
+                    Text("Nothing has loaded. Open it only if you meant to.").font(.system(size: 12)).foregroundStyle(Look.dim)
+                    Spacer()
+                    Button("Ignore") { model.ignoreIncoming(url) }.buttonStyle(QuietButtonStyle())
+                    Button("Open") { model.openIncoming(url) }.buttonStyle(YellowButtonStyle())
+                }
+            }
+            .padding(16)
+            .frame(width: 460)
+            .glassPanel(.rect(cornerRadius: 18))
+            .transition(.move(edge: .top).combined(with: .opacity))
+        }
+    }
+}

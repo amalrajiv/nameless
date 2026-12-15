@@ -78,3 +78,28 @@ public struct PendingURLQueue: Sendable {
 
     public mutating func clear() { urls.removeAll() }
 }
+
+/// Links other apps sent, waiting for the user to open or ignore each one (APP-04, D-040). Any program
+/// on the Mac can make the default browser open an address, so none loads without the user's click.
+/// In memory only; gone with New Session or quit.
+public struct IncomingLinks: Sendable {
+    public private(set) var waiting: [URL] = []
+
+    public init() {}
+
+    /// Accepts a link only if it is a plain web address (`URLIntake.parseExternal`); the same address
+    /// twice is one card. Returns why a link was refused.
+    @discardableResult
+    public mutating func receive(_ url: URL) -> URLIntake.Rejection? {
+        switch URLIntake.parseExternal(url.absoluteString) {
+        case .failure(let rejection):
+            return rejection
+        case .success(let accepted):
+            if !waiting.contains(accepted), waiting.count < PendingURLQueue.capacity { waiting.append(accepted) }
+            return nil
+        }
+    }
+
+    public mutating func remove(_ url: URL) { waiting.removeAll { $0 == url } }
+    public mutating func clear() { waiting = [] }
+}

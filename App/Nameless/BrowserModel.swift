@@ -111,6 +111,32 @@ final class BrowserModel {
 
     func finishSetup() { setupStep = nil }
 
+    // MARK: Links from other apps (APP-04, D-040)
+
+    private(set) var incomingLinks = IncomingLinks()
+
+    func receive(_ urls: [URL]) {
+        for url in urls {
+            if let refusal = incomingLinks.receive(url) {
+                addressFeedback = "Another app sent a link Nameless will not open: " + Self.message(for: refusal).lowercased()
+            }
+        }
+    }
+
+    /// The user chose to open it: now, or once the VPN is verified.
+    func openIncoming(_ url: URL) {
+        incomingLinks.remove(url)
+        if isProtected {
+            newTab()
+            open(url)
+        } else {
+            externalQueue.enqueue(url)
+            addressFeedback = "It opens once the VPN is verified."
+        }
+    }
+
+    func ignoreIncoming(_ url: URL) { incomingLinks.remove(url) }
+
     /// Ends a session exception from Settings, and loads that site's open pages again so it applies.
     func restore(_ site: String, strict: Bool) {
         (strict ? relaxedSites : siteExceptions).remove(site: site)
@@ -545,6 +571,7 @@ final class BrowserModel {
         registry.destroyAll()
         downloads.wipe()
         externalQueue.clear()
+        incomingLinks.clear()
         closedAddresses = []
         siteExceptions.clear()
         relaxedSites.clear()
