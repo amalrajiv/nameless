@@ -1,4 +1,5 @@
 import AppKit
+import LocalAuthentication
 import AppTunnel
 import Foundation
 import Network
@@ -110,6 +111,59 @@ final class BrowserModel {
     var setupStep: Int?
 
     func finishSetup() { setupStep = nil }
+
+    // MARK: Leaving the Mac (ISO-05, D-041)
+
+    /// Pages are covered, and only Touch ID or the Mac's password uncovers them.
+    private(set) var isLocked = false
+    private(set) var lockProblem: String?
+    var locksWhenMacLocks = UserDefaults.standard.object(forKey: "nameless.lock-when-mac-locks.v1") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(locksWhenMacLocks, forKey: "nameless.lock-when-mac-locks.v1") }
+    }
+    var wipeAfterMinutes = UserDefaults.standard.object(forKey: "nameless.wipe-after-minutes.v1") as? Int ?? IdleWipe.standard {
+        didSet { UserDefaults.standard.set(wipeAfterMinutes, forKey: "nameless.wipe-after-minutes.v1") }
+    }
+    private var wipedThisAbsence = false
+    /// Asks for the user: Touch ID or the Mac's password. The DEBUG harness supplies its own.
+    var confirmPresence: @MainActor () async -> Bool = PresenceCheck.ask
+
+    /// Something worth protecting is open.
+    var hasSession: Bool {
+        tabs.count > 1 || tabs.contains { $0.controller?.webView.url != nil || $0.controller?.isLoading == true || $0.pendingURL != nil }
+            || !downloads.visibleItems.isEmpty || !incomingLinks.waiting.isEmpty || !closedAddresses.isEmpty
+    }
+
+    func lockIfAsked() {
+        guard locksWhenMacLocks, hasSession, !isLocked else { return }
+        isLocked = true
+        lockProblem = nil
+        for tab in tabs { tab.controller?.webView.pauseAllMediaPlayback() }
+    }
+
+    func unlock() async {
+        lockProblem = nil
+        if await confirmPresence() { isLocked = false } else { lockProblem = "Not unlocked. Your pages are still hidden." }
+    }
+
+    /// The panic action: everything goes at once, without a question, and Nameless steps out of sight.
+    func panicWipe() {
+        newSession()
+        isLocked = false
+        NSApp.hide(nil)
+    }
+
+    private func checkIdle() async {
+        let away = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
+        if away < 60 { wipedThisAbsence = false }
+        guard IdleWipe.isDue(secondsAway: away, minutes: wipeAfterMinutes, hasSession: hasSession, isPlayingMedia: false, wipedThisAbsence: wipedThisAbsence) else { return }
+        for tab in tabs {
+            if await tab.controller?.webView.requestMediaPlaybackState() == .playing { return }
+        }
+        wipedThisAbsence = true
+        newSession()
+        isLocked = false
+        addressFeedback = "Nameless wiped your pages after \(wipeAfterMinutes) minutes away. Bookmarks stay."
+    }
 
     // MARK: Links from other apps (APP-04, D-040)
 
@@ -397,6 +451,12 @@ final class BrowserModel {
         tasks.append(Task.detached {
             await guardian.runPeriodicVerification(every: .seconds(60))
         })
+        tasks.append(Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(20))
+                await self?.checkIdle()
+            }
+        })
         await appTunnelSetup?.load()
         #if DEBUG
         openDebugAddresses()
@@ -408,6 +468,10 @@ final class BrowserModel {
     /// addresses in tabs, through the normal address checks; they load once the tunnel is verified.
     /// Used by the disk-trace audit (docs/experiments/ISO-02.md), which cannot type into the app.
     private func openDebugAddresses() {
+        // `--env NAMELESS_DEBUG_LOCK=5`: lock that many seconds after launch, as if the Mac had locked.
+        if let seconds = ProcessInfo.processInfo.environment["NAMELESS_DEBUG_LOCK"].flatMap(Double.init) {
+            Task { try? await Task.sleep(for: .seconds(seconds)); lockIfAsked() }
+        }
         // `--env NAMELESS_DEBUG_SETUP=1`: setup from that step, even with a configuration (0 to 2).
         if let step = ProcessInfo.processInfo.environment["NAMELESS_DEBUG_SETUP"].flatMap(Int.init) { setupStep = step }
         let list = ProcessInfo.processInfo.environment["NAMELESS_DEBUG_OPEN"] ?? ""
@@ -631,9 +695,19 @@ final class BrowserModel {
         appTunnelSetup?.onStatusChange = tunnelChanged
         let center = NSWorkspace.shared.notificationCenter
         let guardian = self.guardian
-        workspaceObservers.append(center.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { _ in
+        workspaceObservers.append(center.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.lockIfAsked() }
             Task { await guardian.invalidate(.systemWillSleep) }
         })
+        // ISO-05: the screen locking, the display sleeping, or the screen saver starting.
+        workspaceObservers.append(center.addObserver(forName: NSWorkspace.screensDidSleepNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.lockIfAsked() }
+        })
+        for name in ["com.apple.screenIsLocked", "com.apple.screensaver.didstart"] {
+            workspaceObservers.append(DistributedNotificationCenter.default().addObserver(forName: Notification.Name(name), object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.lockIfAsked() }
+            })
+        }
         workspaceObservers.append(center.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [tunnel = appTunnelSetup?.tunnel] _ in
             Task {
                 await guardian.invalidate(.systemDidWake)

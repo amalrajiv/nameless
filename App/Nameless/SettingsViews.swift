@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import BrowserCore
 import ContentShield
+import SessionIsolation
 
 /// Nameless → Settings… (⌘,): tabs along the top, as Mac apps do (D-039).
 struct NamelessSettings: View {
@@ -87,6 +88,17 @@ struct PrivacyPane: View {
             Toggle("Hide them", isOn: $model.hidesNames).toggleStyle(.switch)
             Text("Other tabs and your bookmarks show as blanks until you point at them, for when someone can see your screen. Also with \u{21E7}\u{2318}H.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+        SettingsCard(title: "When you leave your Mac") {
+            Toggle("Lock when the Mac locks or sleeps", isOn: $model.locksWhenMacLocks).toggleStyle(.switch)
+            Picker("Wipe everything after", selection: $model.wipeAfterMinutes) {
+                ForEach(IdleWipe.choices, id: \.self) { minutes in Text(minutes == 0 ? "Never" : "\(minutes) minutes away").tag(minutes) }
+            }
+            .fixedSize()
+            Text("Away means no keyboard, mouse or trackpad use anywhere on your Mac. Nothing is wiped while sound or video plays. Bookmarks always stay.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text("In a hurry, with Nameless in front: \u{2325}\u{21E7}\u{2318}\u{232B} wipes everything at once and hides Nameless, without asking.")
+                .font(.callout).fixedSize(horizontal: false, vertical: true)
         }
         SettingsCard(title: "What Nameless keeps on this Mac") {
             VStack(alignment: .leading, spacing: 6) {

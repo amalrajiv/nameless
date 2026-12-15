@@ -23,6 +23,8 @@ struct BrowserCommands: Commands {
             Divider()
             Button("New Session (Wipe All Tabs)") { model.newSession() }
                 .keyboardShortcut("n", modifiers: [.command, .shift])
+            Button("Wipe Everything and Hide") { model.panicWipe() }
+                .keyboardShortcut(.delete, modifiers: [.command, .option, .shift])
         }
         CommandGroup(replacing: .saveItem) {}
         CommandGroup(replacing: .printItem) {
@@ -81,7 +83,7 @@ struct BrowserCommands: Commands {
                 .keyboardShortcut("b", modifiers: [.command, .option])
                 .disabled(model.bookmarks.items.isEmpty && model.bookmarks.problem == nil)
             Divider()
-            if model.hidesNames {
+            if model.hidesNames || model.isLocked {
                 Text("Names are hidden")
             } else {
                 ForEach(model.bookmarks.items.prefix(30)) { bookmark in
@@ -102,7 +104,7 @@ struct BrowserCommands: Commands {
             Divider()
             ForEach(0..<8, id: \.self) { index in
                 if index < model.tabs.count {
-                    Button(model.hidesNames ? "Tab \(index + 1)" : model.tabs[index].title) { model.selectTab(at: index) }
+                    Button(model.hidesNames || model.isLocked ? "Tab \(index + 1)" : model.tabs[index].title) { model.selectTab(at: index) }
                         .keyboardShortcut(KeyEquivalent(Character(String(index + 1))))
                 }
             }

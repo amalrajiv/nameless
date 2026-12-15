@@ -48,7 +48,7 @@ Status values:
 | ID | Status | Notes |
 |---|---|---|
 | NET-08 | Logic built (by construction) | No code path loads content without the gate; help text not written |
-| ISO-05 | Partial | New Session (⇧⌘N) destroys every capsule; idle wipe, lock and panic shortcut not built |
+| ISO-05 | Partial | New Session (⇧⌘N) destroys every capsule; lock on screen lock and sleep with Touch ID or password; wipe after 15 minutes away; ⌥⇧⌘⌫ wipes and hides (D-041). Unlocking and real screen-lock events not yet checked by a person |
 | CS-01 | Partial | EasyList and EasyPrivacy through adblock-rust, per-site switch for the session (D-034). `TrackerBlockingTests`: no request of any kind, WebSocket and beacon included, reaches a listed host. `LiveListTests`: eight real sites. Missing: the privacy-test-pages run, a packet capture |
 | CS-02 | Partial | Fetched only through the verified tunnel; a bad update keeps the old rules (`TrackerShieldTests`); no list in the app bundle; attribution in Settings. Missing: a libFuzzer target (3,000 random lines in `filters_tests.rs` so far), a capture of the fetch |
 | CS-04 | Partial | Lockdown removes WebTransport (Q8 to confirm); prefetch and WebAuthn not handled |

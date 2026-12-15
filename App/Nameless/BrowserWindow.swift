@@ -22,7 +22,11 @@ struct BrowserWindow: View {
             if model.showsSetup, let setup = model.appTunnelSetup {
                 FirstRunSetup(model: model, setup: setup)
             } else {
+                // The pages stay in the window while it is locked (taking them out left them blank, D-035 era),
+                // under an opaque cover, and out of reach of accessibility.
                 GeometryReader { room in layout(room.size) }
+                    .accessibilityHidden(model.isLocked)
+                    .overlay { if model.isLocked { LockScreen(model: model).transition(.opacity) } }
             }
         }
             .ignoresSafeArea()
@@ -74,7 +78,7 @@ struct BrowserWindow: View {
 
     private var downloadBinding: Binding<DownloadPrompt?> {
         Binding(
-            get: { savePanel == nil ? activeController?.pendingDownload : nil },
+            get: { savePanel == nil && !model.isLocked ? activeController?.pendingDownload : nil },
             set: { newValue in
                 if newValue == nil, savePanel == nil, let prompt = activeController?.pendingDownload {
                     activeController?.answerDownload(id: prompt.id, destination: nil)
@@ -261,7 +265,7 @@ struct BrowserWindow: View {
 
     private var dialogBinding: Binding<PageDialog?> {
         Binding(
-            get: { activeController?.pendingDialog },
+            get: { model.isLocked ? nil : activeController?.pendingDialog },
             set: { newValue in
                 if newValue == nil, let dialog = activeController?.pendingDialog {
                     activeController?.answerDialog(id: dialog.id, .cancel)
@@ -273,7 +277,7 @@ struct BrowserWindow: View {
     // Dismissing a sheet any other way (Esc, window close) counts as "Don't Allow" / "Cancel".
     private var permissionBinding: Binding<PermissionPrompt?> {
         Binding(
-            get: { activeController?.pendingPermission },
+            get: { model.isLocked ? nil : activeController?.pendingPermission },
             set: { newValue in
                 if newValue == nil, let prompt = activeController?.pendingPermission {
                     activeController?.answerPermission(id: prompt.id, granted: false)
@@ -284,7 +288,7 @@ struct BrowserWindow: View {
 
     private var externalSchemeBinding: Binding<ExternalSchemePrompt?> {
         Binding(
-            get: { activeController?.pendingExternalScheme },
+            get: { model.isLocked ? nil : activeController?.pendingExternalScheme },
             set: { newValue in
                 if newValue == nil, let prompt = activeController?.pendingExternalScheme {
                     _ = activeController?.answerExternalScheme(id: prompt.id, open: false)
