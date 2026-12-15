@@ -390,9 +390,9 @@ extension DownloadPrompt {
         let clean = FilenameSanitizer.sanitize(suggestedFilename)
         let assessment = FileTypePolicy.assess(sanitizedFilename: clean.filename, header: Data())
         let scheme = response.url?.scheme?.lowercased()
-        let page = OriginDisplay.make(for: pageURL)?.summary
+        let page = OriginDisplay.make(for: pageURL)?.named
         // blob: and data: files are made by the page itself.
-        let source = scheme == "blob" || scheme == "data" ? page : OriginDisplay.make(for: response.url)?.summary
+        let source = scheme == "blob" || scheme == "data" ? page : OriginDisplay.make(for: response.url)?.named
         let type = UTType(filenameExtension: (clean.filename as NSString).pathExtension).flatMap { $0.isDynamic ? nil : $0 }
             ?? response.mimeType.flatMap { UTType(mimeType: $0) }.flatMap { $0.isDynamic ? nil : $0 }
         self.init(

@@ -65,8 +65,11 @@ struct Strip: View {
             Button { model.focusAddressBar() } label: {
                 HStack(spacing: 6) {
                     SecurityIcon(display: model.activeController?.originDisplay).font(.system(size: 10, weight: .semibold))
-                    Text(model.activeController?.originDisplay?.summary ?? "Search or enter address")
-                        .font(.system(size: 12, weight: .semibold)).lineLimit(1).truncationMode(.head)
+                    Group {
+                        if let display = model.activeController?.originDisplay { OriginText(display: display) }
+                        else { Text("Search or enter address").lineLimit(1) }
+                    }
+                    .font(.system(size: 12, weight: .semibold))
                     InternationalBadge(display: model.activeController?.originDisplay)
                     RelaxedBadge(controller: model.activeController)
                 }
@@ -135,17 +138,31 @@ struct CommittedOrigin: View {
 
     var body: some View {
         if let display {
-            // Host elided from the left so the registrable end of the name stays visible.
-            Text(display.summary)
-                .lineLimit(1)
-                .truncationMode(.head)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            OriginText(display: display).frame(maxWidth: .infinity, alignment: .leading)
         } else {
             Text("Search or enter address")
                 .foregroundStyle(Look.dim)
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
+    }
+}
+
+/// A site's name with the owner's part plain and everything before it quieter (UI-01). Elided from the
+/// left, so a long name cannot push the owner's part out of sight.
+struct OriginText: View {
+    let display: OriginDisplay
+
+    var body: some View {
+        let parts = display.emphasis
+        var lead = AttributedString(parts.lead)
+        lead.foregroundColor = Look.dim.opacity(0.8)
+        var owner = AttributedString(parts.owner)
+        owner.foregroundColor = Look.text
+        return Text(lead + owner)
+            .lineLimit(1)
+            .truncationMode(.head)
+            .accessibilityLabel(parts.lead.isEmpty ? parts.owner : "\(parts.owner), at \(display.summary)")
     }
 }
 

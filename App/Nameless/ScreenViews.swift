@@ -194,8 +194,8 @@ struct ErrorPage: View {
         VStack(alignment: .leading, spacing: 14) {
             Image(systemName: text.symbol).font(.system(size: 26, weight: .semibold)).foregroundStyle(Look.yellow).accessibilityHidden(true)
             Text(text.title).font(.system(size: 28, weight: .bold))
-            if let host = OriginDisplay.make(for: url)?.summary {
-                Text(host).font(.body.monospaced()).foregroundStyle(Look.dim).lineLimit(2).truncationMode(.head)
+            if let display = OriginDisplay.make(for: url) {
+                OriginText(display: display).font(.body.monospaced())
             }
             Text(text.detail).font(.system(size: 15))
             if text.canRetry {

@@ -170,3 +170,11 @@ Measured 15 Dec 2026 (macOS 27.2.1), feature by feature, in each restriction mod
 **Safari's name.** A web view names itself without Safari's "Version/… Safari/…" ending, which makes it rarer than Safari and makes some sites refuse it (WhatsApp: "works with Safari 15+"). `applicationNameForUserAgent` adds exactly what Safari on this Mac sends (`Version/27.2 Safari/605.1.15`), with the system's version. `customUserAgent` is still not used (CS-08).
 
 **Popular sites, 15 Dec 2026, through the VPN** (no sign-in): Outlook and Excalidraw are blank in strict mode and work relaxed. WhatsApp Web shows its sign-in code once relaxed. Discord, YouTube, Photopea, Notion, Spotify, SoundCloud and Figma's site load in both. Apple Maps (beta) says the browser is not supported in both modes. Google's pages first show a consent page from the Swiss exit.
+
+## D-038 Whose site it is, from the Public Suffix List
+UI-01 asks for the registrable domain to be plain in the address bar. Nameless works it out with the Public Suffix List (publicsuffix.org, MPL-2.0), downloaded with the user's agreement on 15 Dec 2026: version 2026-12-13_18-26-49_UTC, 352,550 bytes, 10,600 rules, SHA-256 `be3c5efd9195a1085de3e1520363d0bce8908752a69790d561fd90a7833f78c6`. It is bundled in BrowserCore and updated with Nameless, never fetched while browsing. macOS has a copy only in a private compiled form.
+- The private section counts: on `someone.github.io` the owner is `someone.github.io`, so a page there cannot borrow GitHub's name.
+- Everywhere a site is named (bar, sidebar card, strip, error page) the part before the owner's is dimmed and the name is shortened from the left. In `paypal.com.secure-login.example` only `secure-login.example` stands out.
+- Questions name the owner first: "secure-login.example (paypal.com.secure-login.example) wants to use your camera". Downloads too.
+- Names not on the list are treated as ending in their last label, as browsers do. IP addresses and bare suffixes are shown whole.
+- Loading the list takes about 50 ms once, started in the background at launch.

@@ -323,6 +323,7 @@ final class BrowserModel {
     func start() async {
         guard !started else { return }
         started = true
+        Task.detached(priority: .utility) { _ = PublicSuffixList.bundled } // ready before the first address
         await contentShield.load()
         contentShieldFailed = contentShield.state != .ready
         trackers?.onChange = { [weak self] in

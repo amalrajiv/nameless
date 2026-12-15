@@ -51,6 +51,8 @@ let package = Package(
         .target(
             name: "BrowserCore",
             dependencies: ["NetworkGuardian", "SessionIsolation", "PermissionPolicy", "DownloadProtection", "Diagnostics", "ContentShield"],
+            // The Public Suffix List (UI-01), from publicsuffix.org, MPL-2.0.
+            resources: [.copy("Resources/public_suffix_list.dat")],
             swiftSettings: strictSettings
         ),
 

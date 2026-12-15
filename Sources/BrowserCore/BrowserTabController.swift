@@ -614,7 +614,7 @@ public final class BrowserTabController: NSObject {
                 SecurityLog.record(.permissionDenied, code: PermissionDenialReason.rateLimited.rawValue)
                 return .deny
             }
-            let prompt = PermissionPrompt(id: UUID(), capability: capability, origin: originDisplay?.summary ?? top.host)
+            let prompt = PermissionPrompt(id: UUID(), capability: capability, origin: originDisplay?.named ?? top.host)
             let granted = await withCheckedContinuation { continuation in
                 permissionContinuation = continuation
                 pendingPermission = prompt
@@ -637,7 +637,7 @@ public final class BrowserTabController: NSObject {
         }
         pendingExternalScheme = ExternalSchemePrompt(
             id: UUID(), scheme: scheme, url: url, appName: appName,
-            requestingOrigin: originDisplay?.summary ?? "this page"
+            requestingOrigin: originDisplay?.named ?? "this page"
         )
     }
 }
@@ -874,7 +874,7 @@ extension BrowserTabController {
               let top = topLevelOrigin(), Self.originKey(frame.securityOrigin) == top else { return .cancel }
         dialogsShown += 1
         let dialog = PageDialog(
-            id: UUID(), kind: kind, origin: originDisplay?.summary ?? top.host,
+            id: UUID(), kind: kind, origin: originDisplay?.named ?? top.host,
             message: PageDialog.clean(message), canBeSilenced: dialogsShown > 1
         )
         return await withCheckedContinuation { continuation in
@@ -890,7 +890,7 @@ extension BrowserTabController {
     ) async -> [URL]? {
         guard mayProceed, pendingUpload == nil, let top = topLevelOrigin() else { return nil }
         let origin = Self.originKey(frame.securityOrigin)
-        let page = originDisplay?.summary ?? top.host
+        let page = originDisplay?.named ?? top.host
         let prompt = UploadPrompt(
             id: UUID(), site: origin == top ? page : Self.display(frame.securityOrigin),
             page: origin == top ? nil : page,
@@ -909,7 +909,7 @@ extension BrowserTabController {
         components.scheme = origin.protocol
         components.host = origin.host
         if origin.port != 0 { components.port = origin.port }
-        return OriginDisplay.make(for: components.url)?.summary ?? "an unknown site"
+        return OriginDisplay.make(for: components.url)?.named ?? "an unknown site"
     }
 }
 

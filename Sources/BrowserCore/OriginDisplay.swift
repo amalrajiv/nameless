@@ -29,6 +29,26 @@ public struct OriginDisplay: Sendable, Hashable {
     /// Full URL for editing, with userinfo removed and the host in ASCII form.
     public let editableText: String
 
+    /// What the owner of the site controls (UI-01): `evil.example` in `paypal.com.evil.example`. `nil` for IP
+    /// addresses, hosts that are only a public suffix, and non-web schemes.
+    public var registrableDomain: String? { host.isEmpty ? nil : PublicSuffixList.bundled.registrableDomain(of: host) }
+
+    /// The summary in two parts: what comes before the owner's part, and the owner's part. Shown with the
+    /// first part quieter, so a long name cannot hide whose site it is.
+    public var emphasis: (lead: String, owner: String) {
+        let text = summary
+        guard let domain = registrableDomain, host.hasSuffix(domain) else { return ("", text) }
+        let lead = String(host.dropLast(domain.count))
+        return (lead, String(text.dropFirst(lead.count)))
+    }
+
+    /// For questions about a site ("… wants to use your camera"): the owner first, and the full host only
+    /// when it says more, so a look-alike name cannot pass for someone else's.
+    public var named: String {
+        guard let domain = registrableDomain, domain != host else { return summary }
+        return "\(domain) (\(summary))"
+    }
+
     /// Short form for the toolbar: host (and non-default port), or the URL for non-web schemes.
     public var summary: String {
         guard !host.isEmpty else { return editableText }
