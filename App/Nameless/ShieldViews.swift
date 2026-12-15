@@ -13,12 +13,12 @@ struct ShieldButton: View {
             let isOff = model.siteExceptions.contains(model.activeController?.committedURL)
             Button { isOpen.toggle() } label: {
                 Image(systemName: !trackers.isReady || isOff ? "shield.slash" : "shield.lefthalf.filled")
-                    .foregroundStyle(!trackers.isReady || isOff ? .orange : .primary)
+                    .foregroundStyle(!trackers.isReady || isOff ? Look.coral : Look.text)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.panel)
             .help("Ad and tracker blocking")
             .accessibilityLabel(isOff ? "Ad and tracker blocking, off for this site" : trackers.isReady ? "Ad and tracker blocking, on" : "Ad and tracker blocking, not ready")
-            .popover(isPresented: $isOpen, arrowEdge: .bottom) { ShieldPanel(model: model, trackers: trackers) }
+            .popover(isPresented: $isOpen, arrowEdge: .bottom) { ShieldPanel(model: model, trackers: trackers).preferredColorScheme(.dark) }
         }
     }
 }

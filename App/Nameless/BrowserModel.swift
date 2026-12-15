@@ -61,13 +61,48 @@ final class Tab: Identifiable {
 final class BrowserModel {
     private(set) var guardianState: GuardianState = .unconfigured
     private(set) var tabs: [Tab] = []
-    var selectedTabID: Tab.ID?
+    var selectedTabID: Tab.ID? {
+        willSet { carryBar() }
+        didSet { if selectedTabID != oldValue { selectedTab?.controller?.takeBar(folded: carriedBarIsFolded) } }
+    }
     /// Short, non-identifying feedback for the address bar (never contains the URL).
     var addressFeedback: String?
     /// Bumped by Open Location (⌘L); the address bar takes keyboard focus on each change.
     private(set) var addressFocusRequests = 0
 
-    func focusAddressBar() { addressFocusRequests += 1 }
+    func focusAddressBar() {
+        if !isOnStartPage { activeController?.showBar() }
+        addressFocusRequests += 1
+    }
+
+    // MARK: Window (D-035)
+
+    /// Hidden, it slides out over the page while the pointer is at the window's left edge. Stays as the user left it.
+    var isSidebarShown = !UserDefaults.standard.bool(forKey: "nameless.sidebar-hidden.v1") {
+        didSet { UserDefaults.standard.set(!isSidebarShown, forKey: "nameless.sidebar-hidden.v1") }
+    }
+    /// Other tabs' names and all bookmarks' names are drawn as blanks. Stays as the user left it.
+    var hidesNames = UserDefaults.standard.bool(forKey: "nameless.hides-names.v1") {
+        didSet { UserDefaults.standard.set(hidesNames, forKey: "nameless.hides-names.v1") }
+    }
+    /// The page has the whole height, and the address is shown in the sidebar or the strip.
+    var isBarFolded: Bool { activeController?.isBarFolded ?? false }
+    /// Where the bar was in the tab that is leaving the front.
+    private var carriedBarIsFolded = false
+    private func carryBar() { if let controller = selectedTab?.controller { carriedBarIsFolded = controller.isBarFolded } }
+    /// An empty tab: the address goes in the middle of the window, not in the bar.
+    var isOnStartPage: Bool { activeController.map { $0.committedURL == nil && $0.failure == nil } ?? false }
+    /// The VPN was verified in this run and is not now.
+    var isStopped: Bool { wasProtected && !isProtected }
+    private var wasProtected = false
+    var hasSetup: Bool { tunnelSetup != nil || appTunnelSetup != nil }
+
+    /// Room every page leaves for the sidebar.
+    private var sideRoom: CGFloat = 0
+    func leaveRoom(side: CGFloat) {
+        sideRoom = side
+        for tab in tabs { tab.controller?.leaveRoom(side: side, bar: Look.barRoom) }
+    }
 
     /// The selected tab's controller, only while browsing is allowed.
     var activeController: BrowserTabController? {
@@ -81,6 +116,11 @@ final class BrowserModel {
     let bookmarks: BookmarkStore
     var isShowingBookmarks = false
 
+    func showBookmarks() {
+        isSidebarShown = true
+        isShowingBookmarks = true
+    }
+
     var currentBookmark: Bookmark? { bookmarks.bookmark(for: activeController?.committedURL) }
     var canBookmark: Bool {
         guard let controller = activeController, controller.failure == nil else { return false }
@@ -92,7 +132,7 @@ final class BrowserModel {
         if let kept = currentBookmark {
             bookmarks.remove(kept.id)
         } else if !bookmarks.add(title: controller.title, url: url) {
-            isShowingBookmarks = true // says what is wrong
+            showBookmarks() // says what is wrong
         }
     }
 
@@ -322,6 +362,20 @@ final class BrowserModel {
             if index > 0 || selectedTab == nil { newTab() }
             submitAddress(String(address))
         }
+        if let times = ProcessInfo.processInfo.environment["NAMELESS_DEBUG_LOADS"].flatMap(Int.init), let url = list.split(separator: " ").first.flatMap({ URL(string: String($0)) }) {
+            Task {
+                while !isProtected { try? await Task.sleep(for: .milliseconds(200)) }
+                if times > 0 { try? await Task.sleep(for: .seconds(5)) }
+                await DebugInput.load(url, times: times, in: self) // 0: the page opened at launch
+            }
+        }
+        if let turns = ProcessInfo.processInfo.environment["NAMELESS_DEBUG_WHEEL"] {
+            Task {
+                for _ in 0..<100 where activeController?.committedURL == nil { try? await Task.sleep(for: .milliseconds(200)) }
+                try? await Task.sleep(for: .seconds(6)) // the page draws itself in steps
+                await DebugInput.wheel(turns, in: self)
+            }
+        }
     }
     #endif
 
@@ -330,6 +384,7 @@ final class BrowserModel {
         // Leaving .protected suspends every capsule (and therefore blanks every web view).
         registry.apply(state)
         guard state.isProtected else { return }
+        wasProtected = true
         activateWaitingTabs()
         updateTrackersIfDue()
     }
@@ -359,6 +414,8 @@ final class BrowserModel {
                         downloads: downloads, trackerLists: trackers?.ruleLists ?? [], exceptions: siteExceptions,
                         prepareStore: environment.prepareStore
                     )
+                    tab.controller?.leaveRoom(side: sideRoom, bar: Look.barRoom)
+                    if tab.id == selectedTabID { tab.controller?.takeBar(folded: carriedBarIsFolded) }
                     if tab.pendingURL == nil { tab.pendingURL = environment.homeURL }
                 }
                 if let url = tab.pendingURL {
@@ -397,6 +454,7 @@ final class BrowserModel {
             closedAddresses.append(url)
             closedAddresses.removeFirst(max(0, closedAddresses.count - 10))
         }
+        if tab.id == selectedTabID { carryBar() }
         registry.destroy(tab.capsule.id)
         tab.controller = nil
         tabs.remove(at: index)
@@ -457,6 +515,7 @@ final class BrowserModel {
         siteExceptions.clear()
         for tab in tabs { tab.controller = nil }
         tabs.removeAll()
+        carriedBarIsFolded = false
         addressFeedback = nil
         newTab()
     }

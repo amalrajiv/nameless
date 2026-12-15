@@ -1,0 +1,22 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>The long way round Ladakh</title>
+<!-- For looking at the window's design (D-035): a picture at the top, then a long text to scroll. -->
+<style>
+  body { margin: 0; font: 18px/1.7 ui-serif, serif; color: #37313f; background: #fff; }
+  header { height: 300px; background: linear-gradient(#f3c892, #d98262 60%, #5d4a66); }
+  nav { position: sticky; top: 0; background: #2c2340; color: #fff; padding: 8px 24px; font: 600 14px system-ui; }
+  main { max-width: 680px; margin: 40px auto; padding: 0 24px; }
+  h1 { font-size: 42px; line-height: 1.15; color: #221e2c; }
+  #where { position: fixed; right: 12px; bottom: 12px; font: 12px ui-monospace, monospace; background: #eee; padding: 4px 8px; }
+</style>
+<header></header>
+<nav>The site's own sticky header · <a href="nav-a.html" style="color:#ffc63d">a link in it</a></nav>
+<main><h1>The long way round Ladakh</h1><div id="text"></div></main>
+<div id="where">pointer not seen</div>
+<script>
+  const lines = ["We had planned for nine passes. The map showed them as small brown ticks, evenly spaced, as if they were steps.", "On the fourth morning the stove would not light. Tashi held the valve in bare hands until it warmed, and then it lit.", "There is a village at the bend where the two rivers meet. Eleven houses, one shop, a school with a blue door."];
+  document.getElementById("text").innerHTML = Array.from({ length: 60 }, (_, i) => `<p>${i + 1}. ${lines[i % 3]}</p>`).join("");
+  // Does the page hear about the pointer while it is over Nameless's own panels?
+  addEventListener("mousemove", e => document.getElementById("where").textContent = `pointer ${e.clientX}, ${e.clientY}`);
+</script>

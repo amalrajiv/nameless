@@ -11,65 +11,17 @@ struct BrowserWindow: View {
     /// While it is up, the confirmation sheet steps aside (which is not a refusal).
     @State private var savePanel: NSSavePanel?
     @State private var uploadPanel: NSOpenPanel?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The hidden sidebar is out over the page.
+    @State private var isPeeking = false
+    /// The pointer is at the edge, or has left the sidebar: wait a moment before doing anything about it.
+    @State private var change: Task<Void, Never>?
 
     var body: some View {
-        VStack(spacing: 0) {
-            if let harnessBanner {
-                Text(harnessBanner)
-                    .font(.callout.weight(.semibold))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 6)
-                    .background(.orange)
-                    .foregroundStyle(.black)
-            }
-            HStack(spacing: 8) {
-                TabStrip(model: model)
-                // Always visible: never moved into a toolbar overflow menu.
-                ZoomButton(controller: activeController)
-                ShieldButton(model: model)
-                BookmarksButton(model: model)
-                DownloadsButton(center: model.downloads)
-                GuardianBadge(state: model.guardianState, isFakeTunnel: harnessBanner != nil)
-                    .font(.callout)
-                    .padding(.trailing, 10)
-                    .fixedSize()
-            }
-            Divider()
-            if let controller = activeController, controller.isLoading {
-                ProgressView(value: controller.progress)
-                    .progressViewStyle(.linear)
-                    .frame(height: 2)
-            }
-            if model.isFinding, let controller = activeController {
-                FindBar(model: model, controller: controller)
-                Divider()
-            }
-            if activeController != nil, let feedback = model.addressFeedback {
-                HStack {
-                    Text(feedback)
-                    Spacer()
-                    Button { model.addressFeedback = nil } label: { Image(systemName: "xmark") }
-                        .buttonStyle(.plain).accessibilityLabel("Dismiss")
-                }
-                .font(.callout)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .background(.yellow.opacity(0.18))
-            }
-            content
-        }
-        .toolbar {
-            ToolbarItemGroup(placement: .navigation) {
-                NavigationButtons(controller: activeController)
-            }
-            ToolbarItem(placement: .principal) {
-                AddressBar(model: model, controller: activeController, feedback: model.addressFeedback,
-                           focusRequests: model.addressFocusRequests) { text in
-                    model.submitAddress(text)
-                }
-                .frame(minWidth: 280, idealWidth: 560, maxWidth: 760)
-            }
-        }
+        GeometryReader { room in layout(room.size) }
+            .ignoresSafeArea()
+            .background(WindowSetup(isTall: model.isSidebarShown))
+            .background(Look.deepInk.ignoresSafeArea())
         // ⌘= zooms in too: "+" needs Shift on most keyboards.
         .background {
             Button("Zoom In") { activeController?.zoomIn() }
@@ -78,7 +30,6 @@ struct BrowserWindow: View {
                 .accessibilityHidden(true)
         }
         .navigationTitle("Nameless") // Generic title: no page title in window lists or previews.
-        .toolbar(removing: .title)   // Keep the toolbar's width for the address bar.
         .sheet(item: permissionBinding) { prompt in
             PermissionSheet(prompt: prompt) { granted in
                 activeController?.answerPermission(id: prompt.id, granted: granted)
@@ -147,29 +98,148 @@ struct BrowserWindow: View {
 
     private var activeController: BrowserTabController? { model.activeController }
 
+    // MARK: Layout (D-035)
+
+    private var fold: Animation { reduceMotion ? .easeOut(duration: 0.12) : .snappy(duration: 0.28) }
+
+    /// The page fills the window. What floats over it never covers what the user reads: the page is laid
+    /// out beside the sidebar, starts below the bar, and gets the bar's room once the bar folds away.
+    private func layout(_ size: CGSize) -> some View {
+        let isTucked = !model.isSidebarShown
+        let side = isTucked ? 0 : Look.sidebarWidth + 2 * Look.margin
+        let top = isTucked ? Look.stripHeight : 0
+        let isNarrow = size.width - side < 620
+        let color = model.isStopped ? Look.stopped : Look.ink
+        return ZStack(alignment: .topLeading) {
+            content(side: side).padding(.top, top)
+
+            FloatingBar(model: model, isFakeTunnel: harnessBanner != nil, showsTools: isTucked || !isNarrow)
+            .padding([.vertical, .trailing], Look.margin)
+            .padding(.leading, max(side, Look.margin))
+            .padding(.top, top)
+            // Kept, not removed, so Open Location can put the keyboard in it as it comes back.
+            .offset(y: model.isBarFolded && !reduceMotion ? -(Look.barRoom + 10) : 0)
+            .opacity(model.isBarFolded ? 0 : 1)
+            .allowsHitTesting(!model.isBarFolded)
+            .accessibilityHidden(model.isBarFolded)
+
+            // Below the bar, or at the top once it has folded away: never hidden with it.
+            VStack(alignment: .trailing, spacing: Look.margin) {
+                if model.isFinding, let controller = activeController { FindBar(model: model, controller: controller) }
+                notices.frame(maxWidth: .infinity)
+            }
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            .padding([.vertical, .trailing], Look.margin)
+            .padding(.leading, max(side, Look.margin))
+            .padding(.top, top + (model.isBarFolded ? 0 : Look.barRoom - Look.margin))
+
+            if isTucked {
+                Strip(model: model, isFakeTunnel: harnessBanner != nil)
+                PointerWatch { pointerMoved(to: $0) }
+                if isPeeking {
+                    Sidebar(model: model, isNarrow: isNarrow, isFakeTunnel: harnessBanner != nil, isPeeking: true)
+                        .glassPanel(.rect(cornerRadius: 20), color: color)
+                        .padding([.leading, .vertical], Look.margin)
+                        .padding(.top, top)
+                        .transition(reduceMotion ? .opacity : .move(edge: .leading))
+                }
+            } else {
+                Sidebar(model: model, isNarrow: isNarrow, isFakeTunnel: harnessBanner != nil)
+                    .glassPanel(.rect(cornerRadius: 20), color: color)
+                    .padding([.leading, .vertical], Look.margin)
+                    .transition(.move(edge: .leading))
+            }
+
+            if let harnessBanner {
+                Text(harnessBanner)
+                    .font(.system(size: 11, weight: .semibold)).lineLimit(1)
+                    .foregroundStyle(.black)
+                    .padding(.horizontal, 12).padding(.vertical, 5)
+                    .background(.orange, in: .capsule)
+                    .padding(.leading, side).padding(12)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                    .allowsHitTesting(false)
+            }
+        }
+        .animation(fold, value: model.isBarFolded)
+        .animation(fold, value: model.isSidebarShown)
+        .animation(fold, value: isPeeking)
+        .onChange(of: model.isSidebarShown) { _, _ in isPeeking = false }
+        .animation(.easeOut(duration: 0.2), value: model.isStopped)
+        .onChange(of: side, initial: true) { _, side in model.leaveRoom(side: side) }
+    }
+
+    private static let peek = SidebarPeek(reach: Look.sidebarWidth + 2 * Look.margin, button: CGRect(x: 76, y: 0, width: 32, height: Look.stripHeight))
+
+    /// The hidden sidebar comes out at the window's left edge, or at its button in the strip, and stays
+    /// for as long as the pointer is over it.
+    private func pointerMoved(to place: CGPoint?) {
+        let wantsIt = Self.peek.wants(at: place, isOut: isPeeking)
+        if wantsIt == isPeeking {
+            change?.cancel()
+            change = nil
+        } else if change == nil {
+            change = Task {
+                // Not for a pointer that only passes by, and not away from under its own list of bookmarks.
+                repeat { try? await Task.sleep(for: SidebarPeek.patience(opening: wantsIt)) } while !Task.isCancelled && !wantsIt && model.isShowingBookmarks
+                guard !Task.isCancelled else { return }
+                isPeeking = wantsIt
+                change = nil
+            }
+        }
+    }
+
+    @ViewBuilder private var notices: some View {
+        if activeController != nil, let feedback = model.addressFeedback {
+            HStack(spacing: 10) {
+                Text(feedback).font(.system(size: 13, weight: .medium))
+                Button { model.addressFeedback = nil } label: { Image(systemName: "xmark") }
+                    .buttonStyle(.panel).accessibilityLabel("Dismiss")
+            }
+            .padding(.leading, 16).padding(.trailing, 6).frame(minHeight: 40)
+            .glassPanel(.rect(cornerRadius: 20))
+        }
+    }
+
     /// Every tab's page stays in the window (see `WebViewHost`). While browsing is blocked the page is
     /// hidden by its tab and the opaque blocked screen is over it.
-    private var content: some View {
+    private func content(side: CGFloat) -> some View {
         ZStack {
             WebViewHost(webViews: model.tabs.compactMap { $0.controller?.webView }, selected: model.selectedTab?.controller?.webView)
             if let controller = activeController {
                 if let failure = controller.failure {
-                    ErrorPage(failure: failure, url: controller.failedURL) { controller.reload() }
+                    screen(side: side) { ErrorPage(failure: failure, url: controller.failedURL) { controller.reload() } }
                 } else if controller.committedURL == nil {
-                    StartPage(model: model)
+                    screen(side: side) { StartPage(model: model) }
+                } else if side > 0 {
+                    // WebKit leaves the space beside the page grey.
+                    Color(nsColor: controller.pageColor).frame(width: side).frame(maxWidth: .infinity, alignment: .leading)
+                        .allowsHitTesting(false)
                 }
             } else {
-                GateBlockedView(
-                    state: model.guardianState,
-                    feedback: model.contentShieldFailed
-                        ? "Nameless's content rules failed to load, so no page can be opened. Quit and reopen Nameless."
-                        : model.addressFeedback,
-                    model: model
-                )
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(.background)
+                screen(side: side) {
+                    GateBlockedView(
+                        state: model.guardianState,
+                        feedback: model.contentShieldFailed
+                            ? "Nameless's content rules failed to load, so no page can be opened. Quit and reopen Nameless."
+                            : model.addressFeedback,
+                        model: model
+                    )
+                }
             }
         }
+    }
+
+    /// Something Nameless draws itself, in place of a page.
+    private func screen(side: CGFloat, @ViewBuilder _ view: () -> some View) -> some View {
+        view()
+            .padding(.leading, side)
+            .padding(.top, Look.barRoom)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .foregroundStyle(Look.text)
+            .tint(Look.yellow)
+            .background { Backdrop(isStopped: model.isStopped) }
+            .environment(\.colorScheme, .dark)
     }
 
     private func chooseFiles(for prompt: UploadPrompt, in controller: BrowserTabController) {
@@ -214,265 +284,6 @@ struct BrowserWindow: View {
                 }
             }
         )
-    }
-}
-
-// MARK: - Toolbar
-
-struct NavigationButtons: View {
-    let controller: BrowserTabController?
-
-    var body: some View {
-        Button { controller?.goBack() } label: { Image(systemName: "chevron.left") }
-            .disabled(!(controller?.canGoBackOrDismiss ?? false))
-            .help("Back")
-            .keyboardShortcut("[", modifiers: .command)
-        Button { controller?.goForward() } label: { Image(systemName: "chevron.right") }
-            .disabled(!(controller?.canGoForward ?? false))
-            .help("Forward")
-            .keyboardShortcut("]", modifiers: .command)
-        if controller?.isLoading == true {
-            Button { controller?.stopLoading() } label: { Image(systemName: "xmark") }
-                .help("Stop")
-                .keyboardShortcut(".", modifiers: .command)
-        } else {
-            Button { controller?.reload() } label: { Image(systemName: "arrow.clockwise") }
-                .disabled(controller == nil)
-                .help("Reload")
-                .keyboardShortcut("r", modifiers: .command)
-        }
-    }
-}
-
-/// UI-01: shows the committed origin when not editing; never suggests, never sends keystrokes anywhere.
-struct AddressBar: View {
-    let model: BrowserModel
-    let controller: BrowserTabController?
-    let feedback: String?
-    var focusRequests = 0
-    let onSubmit: (String) -> Void
-
-    @State private var text = ""
-    @FocusState private var isEditing: Bool
-
-    var body: some View {
-        HStack(spacing: 6) {
-            SecurityIcon(display: controller?.originDisplay)
-            ZStack(alignment: .leading) {
-                TextField("Search or enter address", text: $text)
-                    .textFieldStyle(.plain)
-                    .autocorrectionDisabled()
-                    .textContentType(nil)
-                    .focused($isEditing)
-                    .onSubmit { onSubmit(text); isEditing = false }
-                    .opacity(isEditing ? 1 : 0)
-                if !isEditing {
-                    CommittedOrigin(display: controller?.originDisplay)
-                        .contentShape(.rect)
-                        .onTapGesture { isEditing = true }
-                }
-            }
-            if controller?.originDisplay?.isInternationalized == true {
-                Text("IDN")
-                    .font(.caption2.weight(.bold))
-                    .padding(.horizontal, 4)
-                    .background(.orange.opacity(0.25), in: .rect(cornerRadius: 3))
-                    .help("This address contains international characters, shown in punycode (xn--) form so look-alike names are visible.")
-            }
-            if !isEditing { BookmarkStar(model: model) }
-        }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 4)
-        .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 7))
-        .onChange(of: isEditing) { _, editing in
-            if editing { text = controller?.originDisplay?.editableText ?? "" }
-        }
-        .onChange(of: focusRequests) { _, _ in isEditing = true }
-        .onChange(of: controller?.committedURL) { _, _ in
-            if !isEditing { text = controller?.originDisplay?.editableText ?? "" }
-        }
-    }
-}
-
-struct CommittedOrigin: View {
-    let display: OriginDisplay?
-
-    var body: some View {
-        if let display {
-            // Host elided from the left so the registrable end of the name stays visible.
-            Text(display.summary)
-                .lineLimit(1)
-                .truncationMode(.head)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        } else {
-            Text("Search or enter address")
-                .foregroundStyle(.tertiary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
-    }
-}
-
-struct SecurityIcon: View {
-    let display: OriginDisplay?
-
-    var body: some View {
-        switch display?.security {
-        case .secure?:
-            Image(systemName: "lock.fill").foregroundStyle(.secondary).help("Encrypted connection (HTTPS)")
-        case .notSecure?:
-            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red).help("Not secure")
-        default:
-            Image(systemName: "globe").foregroundStyle(.tertiary)
-        }
-    }
-}
-
-struct TabStrip: View {
-    @Bindable var model: BrowserModel
-
-    var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 4) {
-                ForEach(model.tabs) { tab in
-                    TabButton(title: tab.title, isSelected: tab.id == model.selectedTabID,
-                              select: { model.selectedTabID = tab.id },
-                              close: { model.close(tab) })
-                        // Only the tab's number travels with the drag, never its title or address.
-                        .draggable(tab.id.uuidString) { Text("Tab").padding(6) }
-                        .dropDestination(for: String.self) { dropped, _ in
-                            guard let id = dropped.first.flatMap(UUID.init(uuidString:)) else { return false }
-                            withAnimation { model.move(id, to: tab.id) }
-                            return true
-                        }
-                        .contextMenu {
-                            Button("Close Tab") { model.close(tab) }
-                            Button("Close Other Tabs") { model.closeOthers(than: tab) }.disabled(model.tabs.count < 2)
-                        }
-                }
-                Button { model.newTab() } label: { Image(systemName: "plus") }
-                    .buttonStyle(.borderless)
-                    .help("New Tab")
-            }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-        }
-    }
-}
-
-struct TabButton: View {
-    let title: String
-    let isSelected: Bool
-    let select: () -> Void
-    let close: () -> Void
-
-    var body: some View {
-        HStack(spacing: 6) {
-            Text(title).lineLimit(1).frame(maxWidth: 160, alignment: .leading)
-            Button(action: close) { Image(systemName: "xmark").imageScale(.small) }
-                .buttonStyle(.borderless)
-                .help("Close Tab")
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 4)
-        .background(isSelected ? Color.secondary.opacity(0.18) : .clear, in: .rect(cornerRadius: 6))
-        .contentShape(.rect)
-        .onTapGesture(perform: select)
-    }
-}
-
-/// Truthful status label (spec §17.2 rule 10): configured / connected / verified / blocked.
-/// "Tunnel verified" appears only when the Guardian's gate is open.
-struct GuardianBadge: View {
-    let state: GuardianState
-    /// The DEBUG harness runs a fake tunnel; it must never show a green "verified" badge.
-    var isFakeTunnel = false
-
-    var body: some View {
-        if isFakeTunnel {
-            Label("Fake tunnel (test)", systemImage: "exclamationmark.shield")
-                .labelStyle(.titleAndIcon)
-                .foregroundStyle(.orange)
-                .help("Offline test harness: the tunnel checks are simulated. Nothing is protected.")
-        } else {
-            realBadge
-        }
-    }
-
-    private var realBadge: some View {
-        Label(GuardianText.title(for: state), systemImage: state.isProtected ? "checkmark.shield" : "xmark.shield")
-            .labelStyle(.titleAndIcon)
-            .foregroundStyle(state.isProtected ? .green : .red)
-            .help(GuardianText.explanation(for: state))
-    }
-}
-
-// MARK: - Content
-
-struct GateBlockedView: View {
-    let state: GuardianState
-    let feedback: String?
-    let model: BrowserModel
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                Label("Browsing is blocked", systemImage: "lock.shield")
-                    .font(.title2.weight(.semibold))
-                Text(GuardianText.explanation(for: state))
-                    .fixedSize(horizontal: false, vertical: true)
-
-                let failures = GuardianText.failures(for: state)
-                if !failures.isEmpty {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Checks that have not passed").font(.headline)
-                        ForEach(failures, id: \.self) { Text("• " + $0) }
-                    }
-                }
-
-                if let feedback {
-                    Text(feedback).foregroundStyle(.secondary)
-                }
-
-                if model.tunnelSetup != nil || model.appTunnelSetup != nil {
-                    ProtectionSetupView(model: model)
-                }
-
-                Divider()
-                Text("Nameless does not load any web content, create any website storage, or fall back to your normal network until the VPN tunnel is connected and independently verified.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(32)
-            .frame(maxWidth: 640, alignment: .leading)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-}
-
-/// Native error page. No "proceed anyway" exists for any failure (TLS-03).
-struct ErrorPage: View {
-    let failure: NavigationFailure
-    let url: URL?
-    let retry: () -> Void
-
-    var body: some View {
-        let text = ErrorText.describe(failure)
-        VStack(alignment: .leading, spacing: 14) {
-            Label(text.title, systemImage: text.symbol)
-                .font(.title2.weight(.semibold))
-            if let host = OriginDisplay.make(for: url)?.summary {
-                Text(host).font(.body.monospaced()).foregroundStyle(.secondary)
-            }
-            Text(text.detail).fixedSize(horizontal: false, vertical: true)
-            if text.canRetry {
-                Button("Try Again", action: retry).keyboardShortcut(.defaultAction)
-            }
-        }
-        .padding(32)
-        .frame(maxWidth: 560, alignment: .leading)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(.background)
     }
 }
 

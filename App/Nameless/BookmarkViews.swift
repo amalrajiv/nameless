@@ -10,24 +10,13 @@ struct BookmarkStar: View {
         if model.canBookmark {
             let isKept = model.currentBookmark != nil
             Button { model.toggleBookmark() } label: {
-                Image(systemName: isKept ? "star.fill" : "star").foregroundStyle(isKept ? .yellow : .secondary)
+                Image(systemName: isKept ? "star.fill" : "star").font(.system(size: 12.5, weight: .medium)).foregroundStyle(isKept ? Look.yellow : Look.dim)
+                    .frame(width: 22, height: 24).contentShape(.rect)
             }
             .buttonStyle(.plain)
             .help(isKept ? "Remove Bookmark" : "Bookmark This Page")
             .accessibilityLabel(isKept ? "Remove Bookmark" : "Bookmark This Page")
         }
-    }
-}
-
-struct BookmarksButton: View {
-    @Bindable var model: BrowserModel
-
-    var body: some View {
-        Button { model.isShowingBookmarks.toggle() } label: { Image(systemName: "book") }
-            .buttonStyle(.plain)
-            .help("Bookmarks")
-            .accessibilityLabel("Bookmarks")
-            .popover(isPresented: $model.isShowingBookmarks, arrowEdge: .bottom) { BookmarksList(model: model) }
     }
 }
 
@@ -143,44 +132,5 @@ struct BookmarkProblem: View {
         case nil:
             EmptyView()
         }
-    }
-}
-
-/// What an empty tab shows. Drawn by Nameless, not a web page: it loads nothing.
-struct StartPage: View {
-    let model: BrowserModel
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                Text("Bookmarks").font(.title2.weight(.semibold))
-                BookmarkProblem(model: model)
-                if model.bookmarks.items.isEmpty, model.bookmarks.problem == nil {
-                    Text("Search or enter an address above. Click the star in the address bar to keep a page here.")
-                        .foregroundStyle(.secondary)
-                }
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 190), spacing: 12)], alignment: .leading, spacing: 12) {
-                    ForEach(model.bookmarks.items) { bookmark in
-                        Button { model.open(bookmark) } label: {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(bookmark.title).fontWeight(.medium).lineLimit(1)
-                                Text(OriginDisplay.make(for: bookmark.url)?.summary ?? "").font(.caption).foregroundStyle(.secondary)
-                                    .lineLimit(1).truncationMode(.head)
-                            }
-                            .padding(12)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 10))
-                            .contentShape(.rect)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-            }
-            .padding(32)
-            .frame(maxWidth: 860, alignment: .leading)
-            .frame(maxWidth: .infinity)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(.background)
     }
 }

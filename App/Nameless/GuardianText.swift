@@ -16,6 +16,19 @@ enum GuardianText {
         }
     }
 
+    /// For the address bar, where space is short.
+    static func badge(for state: GuardianState) -> String {
+        switch state {
+        case .unconfigured: return "VPN not set up"
+        case .disconnected: return "VPN is off"
+        case .connecting: return "VPN connecting"
+        case .verifying: return "Checking the VPN"
+        case .reconnecting: return "VPN reconnecting"
+        case .blocked: return "VPN not verified"
+        case .protected: return "VPN verified"
+        }
+    }
+
     static func explanation(for state: GuardianState) -> String {
         switch state {
         case .unconfigured:

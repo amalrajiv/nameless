@@ -1,0 +1,90 @@
+import AppKit
+import SwiftUI
+
+/// Says where the pointer is in the window, from the top left, or `nil` once it has left. Clicks go through.
+struct PointerWatch: NSViewRepresentable {
+    let moved: (CGPoint?) -> Void
+
+    func makeNSView(context: Context) -> WatchView { WatchView() }
+    func updateNSView(_ view: WatchView, context: Context) { view.moved = moved }
+    static func dismantleNSView(_ view: WatchView, coordinator: ()) { view.stop() }
+
+    final class WatchView: NSView {
+        var moved: (CGPoint?) -> Void = { _ in }
+        private var monitor: Any?
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        /// Makes macOS report every movement over the window, whatever is under the pointer.
+        override func updateTrackingAreas() {
+            super.updateTrackingAreas()
+            trackingAreas.forEach(removeTrackingArea)
+            addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect], owner: self))
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            stop()
+            guard window != nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .mouseEntered, .mouseExited]) { [weak self] event in
+                MainActor.assumeIsolated {
+                    guard let self, let window = self.window, event.window === window else { return }
+                    let place = CGPoint(x: event.locationInWindow.x, y: window.frame.height - event.locationInWindow.y)
+                    self.moved(CGRect(origin: .zero, size: window.frame.size).contains(place) ? place : nil)
+                }
+                return event
+            }
+        }
+
+        func stop() {
+            if let monitor { NSEvent.removeMonitor(monitor) }
+            monitor = nil
+        }
+    }
+}
+
+/// The page fills the window, and the close, minimise and zoom buttons sit on Nameless's own panels.
+struct WindowSetup: NSViewRepresentable {
+    /// A tall title bar puts the buttons in line with the sidebar's first row; the strip needs the low one.
+    let isTall: Bool
+
+    func makeNSView(context: Context) -> SetupView { SetupView() }
+    func updateNSView(_ view: SetupView, context: Context) { view.isTall = isTall }
+
+    final class SetupView: NSView {
+        var isTall = true { didSet { if isTall != oldValue { apply() } } }
+        private var observers: [NSObjectProtocol] = []
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            observers.forEach(NotificationCenter.default.removeObserver)
+            observers = []
+            guard let window else { return }
+            for name in [NSWindow.didEnterFullScreenNotification, NSWindow.didExitFullScreenNotification] {
+                observers.append(NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.apply() }
+                })
+            }
+            apply()
+        }
+
+        private func apply() {
+            guard let window else { return }
+            window.styleMask.insert(.fullSizeContentView)
+            window.titlebarAppearsTransparent = true
+            window.titleVisibility = .hidden
+            window.titlebarSeparatorStyle = .none
+            window.isMovableByWindowBackground = false
+            // An empty toolbar is AppKit's way to a taller title bar. In full screen it would be a bare strip.
+            let wantsToolbar = isTall && !window.styleMask.contains(.fullScreen)
+            if wantsToolbar, window.toolbar == nil {
+                let toolbar = NSToolbar()
+                toolbar.allowsUserCustomization = false
+                window.toolbar = toolbar
+                window.toolbarStyle = .unified
+            } else if !wantsToolbar {
+                window.toolbar = nil
+            }
+        }
+    }
+}

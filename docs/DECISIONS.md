@@ -138,3 +138,21 @@ The user chose these two lists and adblock-rust 0.13.7 (MPL-2.0, 46 more pinned 
 - WebKit does not say what it blocked, so no number is shown.
 
 Measured 15 Dec 2026: 120,727 of about 138,000 filters in use, 2.4 s to compile once per update, nothing at launch, 46 MB on disk. Eight real sites load with none of 15 large ad and tracking companies contacted (`LiveListTests`).
+
+## D-035 Floating glass, and a bar that folds away
+The user chose the design (mockup 10C, 15 Dec 2026) over nine others, and over reusing Veil's code, which is GPL-3.0 and built around history and profiles. The page fills the window; the sidebar, address bar and tools float over it on dark glass.
+- **No page may change how the address reads.** 84% of each panel is its own colour, so text keeps at least 6:1 over a pure white page. With Reduce Transparency or Increase Contrast the panels are solid.
+- **Nothing the user reads is covered.** Pages are laid out beside the sidebar and start below the bar (`obscuredContentInsets`). Once the user has scrolled down 40 points and as far as the bar is tall, it folds into the sidebar; 40 points up, reaching the top, or Open Location brings it back, without waiting for the page, which can be too busy to answer (GitHub). The page gets or gives up the room and scrolls by as much in the same frame: it is told beforehand and scrolls when its size changes, so the text does not move. After a key the bar waits until the page has stopped, because moving it cuts the glide short. Notices and the find bar do not fold away with it.
+- **UI-01 holds in every state.** Site and VPN status are in the bar, in the sidebar, or, with the sidebar tucked away, in a strip that has its own space.
+- **A page cannot move the bar.** Only wheel, key and mouse events that AppKit delivers do. How far the page is scrolled comes from the page's process; a false answer can only fold or unfold the bar while the user scrolls. A page gets no pointer events from over the panels (checked in the offline harness).
+- **Switching tabs does not move the bar**, or the tab list would shift under the pointer.
+- **Hiding names** turns the names of other tabs and all bookmarks into three equal blanks, in the window and the menus. It is for eyes on the screen: pointing at a row shows its name, and so do VoiceOver and Edit Bookmarks. The on/off choice is stored; nothing else about the window is new on disk.
+- Site tiles are letters. Fetching icons would tell a site that it is bookmarked.
+- WebKit leaves the space behind the panels grey; `PageWebView` paints the page's own background colour there.
+
+Measured 15 Dec 2026 in the installed app (`NAMELESS_DEBUG_WHEEL`, `DebugInput`): 90 folds on Wikipedia, GitHub, BBC and Apple, every frame recorded, and the text moved by itself in none; folding sometimes costs one frame of 35 to 70 ms. GitHub keeps its scroll position when it swaps pages, so a folder can open with its top out of view; Chromium does the same.
+
+## D-036 A hidden sidebar slides out on hover
+The user asked for this, as in Arc and Dia. With the sidebar hidden, pointing at the window's left edge or at the sidebar button brings it out over the page, which does not move; it goes when the pointer leaves it. Its button keeps it open. Whether it is hidden is stored, nothing else.
+Unlike Arc and Dia, a thin strip stays at the top with the site and the VPN's state (UI-01): without it, a page could draw its own address bar and nothing on screen would contradict it.
+A page still sees the pointer at the edge, where it is over the page, and not over the sidebar.

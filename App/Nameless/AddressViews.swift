@@ -1,0 +1,259 @@
+import SwiftUI
+import BrowserCore
+import NetworkGuardian
+
+/// The floating bar: where you are, whether the VPN is verified, and how to go elsewhere.
+struct FloatingBar: View {
+    let model: BrowserModel
+    let isFakeTunnel: Bool
+    let showsTools: Bool
+
+    var body: some View {
+        let color = model.isStopped ? Look.stopped : Look.ink
+        HStack(spacing: Look.margin) {
+            Spacer(minLength: 0)
+            HStack(spacing: 10) {
+                HStack(spacing: 2) { NavigationButtons(controller: model.activeController) }
+                AddressBar(model: model, controller: model.activeController)
+                    .frame(minWidth: 130, idealWidth: 340, maxWidth: 420)
+                ZoomButton(controller: model.activeController)
+                GuardianBadge(state: model.guardianState, isFakeTunnel: isFakeTunnel)
+            }
+            .padding(.leading, 8)
+            .padding(.trailing, 16)
+            .frame(height: Look.barHeight)
+            .overlay(alignment: .bottom) { LoadingLine(controller: model.activeController) }
+            .glassPanel(.capsule, color: color)
+            Spacer(minLength: 0)
+            if showsTools {
+                HStack(spacing: 2) { Tools(model: model) }
+                    .padding(.horizontal, 10)
+                    .frame(height: Look.barHeight)
+                    .glassPanel(.capsule, color: color)
+            }
+        }
+    }
+}
+
+/// Replaces the sidebar when it is tucked away. It takes its own space, so it never covers the page,
+/// and it always names the site and the VPN's state (UI-01).
+struct Strip: View {
+    let model: BrowserModel
+    let isFakeTunnel: Bool
+
+    var body: some View {
+        HStack(spacing: 14) {
+            Button { model.isSidebarShown = true } label: { Image(systemName: "sidebar.left") }
+                .buttonStyle(.panel).help("Show Sidebar").accessibilityLabel("Show Sidebar")
+            Spacer(minLength: 0)
+            Button { model.focusAddressBar() } label: {
+                HStack(spacing: 6) {
+                    SecurityIcon(display: model.activeController?.originDisplay).font(.system(size: 10, weight: .semibold))
+                    Text(model.activeController?.originDisplay?.summary ?? "Search or enter address")
+                        .font(.system(size: 12, weight: .semibold)).lineLimit(1).truncationMode(.head)
+                    InternationalBadge(display: model.activeController?.originDisplay)
+                }
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .help("Change the address")
+            GuardianBadge(state: model.guardianState, isFakeTunnel: isFakeTunnel)
+            Spacer(minLength: 0)
+        }
+        .padding(.leading, 78) // the window's own buttons
+        .padding(.trailing, 106)
+        .frame(height: Look.stripHeight)
+        .frame(maxWidth: .infinity)
+        .foregroundStyle(Look.text)
+        .background { (model.isStopped ? Look.stopped : Look.ink).contentShape(.rect).gesture(WindowDragGesture()) }
+        .environment(\.colorScheme, .dark)
+    }
+}
+
+/// UI-01: shows the committed origin when not editing; never suggests, never sends keystrokes anywhere.
+struct AddressBar: View {
+    let model: BrowserModel
+    let controller: BrowserTabController?
+
+    @State private var text = ""
+    @FocusState private var isEditing: Bool
+
+    var body: some View {
+        HStack(spacing: 8) {
+            if model.isOnStartPage, !isEditing {
+                Blanks(width: 13, height: 3.5, gap: 4, color: Look.yellow)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                    .contentShape(.rect)
+                    .onTapGesture { model.focusAddressBar() }
+            } else {
+                SecurityIcon(display: controller?.originDisplay).font(.system(size: 11, weight: .semibold))
+                ZStack(alignment: .leading) {
+                    TextField("Search or enter address", text: $text)
+                        .textFieldStyle(.plain)
+                        .autocorrectionDisabled()
+                        .textContentType(nil)
+                        .focused($isEditing)
+                        .onSubmit { model.submitAddress(text); isEditing = false }
+                        .onExitCommand { isEditing = false }
+                        .opacity(isEditing ? 1 : 0)
+                    if !isEditing {
+                        CommittedOrigin(display: controller?.originDisplay)
+                            .frame(maxHeight: .infinity)
+                            .contentShape(.rect)
+                            .onTapGesture { isEditing = true }
+                    }
+                }
+                InternationalBadge(display: controller?.originDisplay)
+                if !isEditing { BookmarkStar(model: model) }
+            }
+        }
+        .font(.system(size: 13.5, weight: .medium))
+        .onChange(of: isEditing) { _, editing in
+            controller?.keepsBar = editing
+            if editing { text = controller?.originDisplay?.editableText ?? "" }
+        }
+        .onChange(of: model.addressFocusRequests) { _, _ in if !model.isOnStartPage { isEditing = true } }
+        .onChange(of: controller?.committedURL) { _, _ in
+            if !isEditing { text = controller?.originDisplay?.editableText ?? "" }
+        }
+        .onChange(of: model.selectedTabID) { _, _ in isEditing = false }
+    }
+}
+
+struct CommittedOrigin: View {
+    let display: OriginDisplay?
+
+    var body: some View {
+        if let display {
+            // Host elided from the left so the registrable end of the name stays visible.
+            Text(display.summary)
+                .lineLimit(1)
+                .truncationMode(.head)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            Text("Search or enter address")
+                .foregroundStyle(Look.dim)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
+struct InternationalBadge: View {
+    let display: OriginDisplay?
+
+    var body: some View {
+        if display?.isInternationalized == true {
+            Text("IDN")
+                .font(.caption2.weight(.bold))
+                .foregroundStyle(Look.onYellow)
+                .padding(.horizontal, 4)
+                .background(Look.yellow, in: .rect(cornerRadius: 3))
+                .help("This address contains international characters, shown in punycode (xn--) form so look-alike names are visible.")
+        }
+    }
+}
+
+struct SecurityIcon: View {
+    let display: OriginDisplay?
+
+    var body: some View {
+        switch display?.security {
+        case .secure?:
+            Image(systemName: "lock.fill").foregroundStyle(Look.dim).help("Encrypted connection (HTTPS)").accessibilityLabel("Encrypted connection")
+        case .notSecure?:
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Look.coral).help("Not secure").accessibilityLabel("Not secure")
+        default:
+            Image(systemName: "globe").foregroundStyle(Look.dim).accessibilityHidden(true)
+        }
+    }
+}
+
+struct NavigationButtons: View {
+    let controller: BrowserTabController?
+
+    var body: some View {
+        Group {
+            Button { controller?.goBack() } label: { Image(systemName: "chevron.left") }
+                .disabled(!(controller?.canGoBackOrDismiss ?? false))
+                .help("Back").accessibilityLabel("Back")
+            Button { controller?.goForward() } label: { Image(systemName: "chevron.right") }
+                .disabled(!(controller?.canGoForward ?? false))
+                .help("Forward").accessibilityLabel("Forward")
+            if controller?.isLoading == true {
+                Button { controller?.stopLoading() } label: { Image(systemName: "xmark") }
+                    .help("Stop").accessibilityLabel("Stop")
+            } else {
+                Button { controller?.reload() } label: { Image(systemName: "arrow.clockwise") }
+                    .disabled(controller == nil)
+                    .help("Reload").accessibilityLabel("Reload")
+            }
+        }
+        .buttonStyle(.panel)
+    }
+}
+
+/// How far the page has loaded, as a line along the bottom of the address.
+struct LoadingLine: View {
+    let controller: BrowserTabController?
+
+    var body: some View {
+        if let controller, controller.isLoading {
+            GeometryReader { room in
+                Rectangle().fill(Look.yellow).frame(width: room.size.width * max(0.04, controller.progress))
+            }
+            .frame(height: 2)
+            .animation(.easeOut(duration: 0.2), value: controller.progress)
+            .accessibilityHidden(true)
+        }
+    }
+}
+
+/// Truthful status label (spec §17.2 rule 10): configured / connected / verified / blocked.
+/// "VPN verified" appears only when the Guardian's gate is open.
+struct GuardianBadge: View {
+    let state: GuardianState
+    /// The DEBUG harness runs a fake tunnel; it must never show a "verified" badge.
+    var isFakeTunnel = false
+
+    var body: some View {
+        Group {
+            if isFakeTunnel {
+                badge("Fake tunnel", "exclamationmark.shield.fill", Look.coral)
+                    .help("Offline test harness: the tunnel checks are simulated. Nothing is protected.")
+            } else {
+                badge(GuardianText.badge(for: state), state.isProtected ? "checkmark.shield.fill" : "xmark.shield.fill", state.isProtected ? Look.yellow : Look.coral)
+                    .help(GuardianText.explanation(for: state))
+            }
+        }
+        .fixedSize()
+    }
+
+    private func badge(_ text: String, _ symbol: String, _ color: Color) -> some View {
+        HStack(spacing: 5) {
+            Image(systemName: symbol).font(.system(size: 12, weight: .semibold)).foregroundStyle(color)
+            Text(text).font(.system(size: 12, weight: .semibold)).foregroundStyle(Look.text)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Blocking, downloads, settings, and wiping everything.
+struct Tools: View {
+    let model: BrowserModel
+    @State private var confirmsWipe = false
+
+    var body: some View {
+        ShieldButton(model: model)
+        DownloadsButton(center: model.downloads)
+        if model.hasSetup {
+            SettingsLink { Image(systemName: "gearshape") }
+                .buttonStyle(.panel).help("Settings").accessibilityLabel("Settings")
+        }
+        Button { confirmsWipe = true } label: { Image(systemName: "flame") }
+            .buttonStyle(.panel).help("New Session: close every tab and forget everything in them").accessibilityLabel("New Session")
+            .confirmationDialog("Close every tab and forget everything in them?", isPresented: $confirmsWipe) {
+                Button("Wipe and Start Over", role: .destructive) { model.newSession() }
+            } message: { Text("Sign-ins, cookies and the list of downloads go too. Bookmarks and saved files stay.") }
+    }
+}

@@ -22,6 +22,8 @@ struct NamelessApp: App {
                 .task { await model.start() }
         }
         .restorationBehavior(.disabled)
+        .windowStyle(.hiddenTitleBar)
+        .defaultSize(width: 1280, height: 820)
 
         // Nameless → Settings… (⌘,): the VPN panel stays reachable while browsing.
         Settings {

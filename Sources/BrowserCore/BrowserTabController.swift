@@ -49,6 +49,21 @@ public final class BrowserTabController: NSObject {
     public private(set) var pendingUpload: UploadPrompt?
     /// Page zoom of this tab, 1 for actual size. Not saved.
     public private(set) var zoom: Double = 1
+    /// The address bar is out of the page's way. The shell then shows the address elsewhere.
+    public private(set) var isBarFolded = false
+    /// The page's background, for the space beside it.
+    public private(set) var pageColor = NSColor.white
+
+    // MARK: Room for the shell
+
+    @ObservationIgnored private var folding = BarFolding()
+    @ObservationIgnored private var isLooking = false
+    @ObservationIgnored private var following: Task<Void, Never>?
+    @ObservationIgnored private var lastPosition = BarFolding.Position()
+    @ObservationIgnored private var sideInset = 0.0
+    @ObservationIgnored private var barHeight = 0.0
+    /// The user is typing in the bar: it stays.
+    @ObservationIgnored public var keepsBar = false
 
     // MARK: Per-navigation bookkeeping
 
@@ -98,6 +113,7 @@ public final class BrowserTabController: NSObject {
         webView.navigationDelegate = self
         webView.uiDelegate = self
         observeWebView()
+        (webView as? PageWebView)?.onUserScroll = { [weak self] in self?.userScrolled($0, $1) }
         capsule.onSuspend { [weak self] in self?.suspendContent() }
         capsule.onDestroy { [weak self] in self?.tearDown() }
     }
@@ -283,6 +299,121 @@ public final class BrowserTabController: NSObject {
         webView.pageZoom = value
     }
 
+    // MARK: The address bar's place (D-035)
+
+    /// Room the page leaves for what floats over it: `side` for the sidebar, `bar` for the address bar
+    /// while it is out.
+    public func leaveRoom(side: Double, bar: Double) {
+        guard side != sideInset || bar != barHeight else { return }
+        (sideInset, barHeight) = (side, bar)
+        applyInsets()
+    }
+
+    private func applyInsets() {
+        webView.obscuredContentInsets = NSEdgeInsets(top: folding.isFolded ? 0 : barHeight, left: sideInset, bottom: 0, right: 0)
+    }
+
+    /// Open Location and the address in the sidebar bring the bar back.
+    public func showBar() {
+        guard folding.isFolded else { return }
+        folding.set(folded: false)
+        barMoved()
+    }
+
+    /// A tab coming to the front takes the bar as it is, so the tab list does not move under the pointer.
+    /// Nothing the user was reading is covered: it starts where the page now starts.
+    public func takeBar(folded: Bool) {
+        following?.cancel()
+        folding.set(folded: folded)
+        isBarFolded = folded
+        applyInsets()
+    }
+
+    private func userScrolled(_ distance: Double?, _ event: NSEvent) {
+        let point = webView.convert(event.locationInWindow, from: nil)
+        guard let distance else { return followPage(near: point) }
+        guard mayFold else { return }
+        let couldMove = folding.shouldLook(afterScrolling: distance)
+        if folding.comesBack() { return barMoved() }
+        guard couldMove, !isLooking else { return }
+        isLooking = true
+        Task {
+            let position = await scrollPosition(near: point)
+            isLooking = false
+            if let position { look(at: position) }
+        }
+    }
+
+    private var mayFold: Bool { mayProceed && failure == nil && committedURL != nil && !keepsBar }
+
+    private func look(at position: BarFolding.Position) {
+        lastPosition = position
+        if mayFold, folding.comesBack() || folding.look(at: position, barHeight: barHeight) { barMoved() }
+    }
+
+    /// After a key or the end of a drag only the page knows how far it goes, and it glides there: ask
+    /// until it has stopped.
+    private func followPage(near point: CGPoint) {
+        guard mayFold else { return }
+        following?.cancel()
+        following = Task {
+            var quiet = 0
+            var mayMove = false
+            for _ in 0..<30 where quiet < 3 {
+                try? await Task.sleep(for: .milliseconds(80))
+                guard !Task.isCancelled, let position = await scrollPosition(near: point), !Task.isCancelled else { return }
+                let moved = position.page - lastPosition.page
+                quiet = moved == 0 ? quiet + 1 : 0
+                lastPosition = position
+                // Moving the bar now would cut the glide short.
+                if folding.shouldLook(afterScrolling: moved) { mayMove = true }
+            }
+            if mayMove { look(at: lastPosition) }
+        }
+    }
+
+    /// The page gets the bar's room, or gives it back, and scrolls by as much, so the text stays where it
+    /// is. Both must be in the same frame, or the text flickers (seen on Wikipedia, 15 Dec 2026), so the
+    /// page is told first, and scrolls when its size changes: that is before the frame is drawn.
+    private func barMoved() {
+        isBarFolded = folding.isFolded
+        let room = barHeight / zoom
+        lastPosition.page += folding.isFolded ? -barHeight : barHeight
+        // Near the top the page belongs below the bar, and glides there.
+        let glide = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? "instant" : "smooth"
+        let move = folding.isFolded ? "scrollBy({ top: \(-room), behavior: 'instant' });" : """
+            const isNearTop = scrollY < \(room);
+            scrollBy({ top: \(room), behavior: 'instant' });
+            if (isNearTop) scrollTo({ top: 0, behavior: '\(glide)' });
+            """
+        webView.evaluateJavaScript("""
+            (() => {
+              let done = false;
+              const move = () => { if (done) return; done = true; \(move) };
+              addEventListener('resize', move, { capture: true, once: true });
+              setTimeout(move, 400); // a page that keeps the event from us
+            })()
+            """, in: nil, in: .defaultClient) { _ in }
+        applyInsets()
+    }
+
+    /// Asked in Nameless's own world: the page can neither see nor change the question.
+    private func scrollPosition(near point: CGPoint) async -> BarFolding.Position? {
+        let x = (point.x - sideInset) / zoom
+        let y = ((webView.isFlipped ? point.y : webView.bounds.height - point.y) - (folding.isFolded ? 0 : barHeight)) / zoom
+        let script = """
+            (() => {
+              let inner = 0;
+              for (let e = document.elementFromPoint(\(x), \(y)); e && e !== document.body && e !== document.documentElement; e = e.parentElement)
+                if (e.scrollTop > 0 && e.clientHeight >= innerHeight * 0.7 && e.clientWidth >= innerWidth * 0.5) { inner = e.scrollTop; break; }
+              return [scrollY, inner];
+            })()
+            """
+        guard let answer = try? await webView.evaluateJavaScript(script, in: nil, contentWorld: .defaultClient) as? [Double], answer.count == 2,
+              answer.allSatisfy(\.isFinite) else { return nil }
+        return .init(page: answer[0] * zoom, inner: answer[1] * zoom)
+    }
+
     // MARK: Lifecycle
 
     /// Tunnel loss: stop everything and hide content (NET-02: target within 500 ms).
@@ -405,6 +536,9 @@ public final class BrowserTabController: NSObject {
     }
 
     private func observeWebView() {
+        observations.append(webView.observe(\.underPageBackgroundColor, options: [.initial, .new]) { [weak self] webView, _ in
+            MainActor.assumeIsolated { self?.pageColor = webView.underPageBackgroundColor }
+        })
         // KVO fires on the main thread for WKWebView properties.
         func watch<Value>(_ keyPath: KeyPath<WKWebView, Value>, _ apply: @escaping @MainActor (BrowserTabController, WKWebView) -> Void) {
             observations.append(webView.observe(keyPath, options: [.initial, .new]) { [weak self] webView, _ in
@@ -614,6 +748,9 @@ extension BrowserTabController: WKNavigationDelegate {
     public func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         loadIsUsers = false
         committedURL = webView.url
+        // A new page starts with the bar out.
+        takeBar(folded: false)
+        lastPosition = .init()
         originDisplay = OriginDisplay.make(for: webView.url, trustFailureSeen: trustFailureSeen)
         // A page cannot get its message boxes back by reloading itself.
         if dialogSite != topLevelOrigin() {

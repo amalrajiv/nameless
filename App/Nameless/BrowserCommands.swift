@@ -44,6 +44,24 @@ struct BrowserCommands: Commands {
             .disabled(model.activeController == nil || filePanelIsUp)
         }
         CommandGroup(before: .toolbar) {
+            Button(model.isSidebarShown ? "Hide Sidebar" : "Show Sidebar") { model.isSidebarShown.toggle() }
+                .keyboardShortcut("s", modifiers: [.command, .control])
+            Button(model.hidesNames ? "Show Names of Tabs and Bookmarks" : "Hide Names of Tabs and Bookmarks") { model.hidesNames.toggle() }
+                .keyboardShortcut("h", modifiers: [.command, .shift])
+            Divider()
+            Button("Back") { model.activeController?.goBack() }
+                .keyboardShortcut("[")
+                .disabled(!(model.activeController?.canGoBackOrDismiss ?? false))
+            Button("Forward") { model.activeController?.goForward() }
+                .keyboardShortcut("]")
+                .disabled(!(model.activeController?.canGoForward ?? false))
+            Button("Reload") { model.activeController?.reload() }
+                .keyboardShortcut("r")
+                .disabled(model.activeController == nil)
+            Button("Stop") { model.activeController?.stopLoading() }
+                .keyboardShortcut(".")
+                .disabled(!(model.activeController?.isLoading ?? false))
+            Divider()
             Group {
                 Button("Actual Size") { model.activeController?.resetZoom() }
                     .keyboardShortcut("0")
@@ -59,11 +77,16 @@ struct BrowserCommands: Commands {
             Button(model.currentBookmark == nil ? "Bookmark This Page" : "Remove Bookmark") { model.toggleBookmark() }
                 .keyboardShortcut("d")
                 .disabled(!model.canBookmark)
-            Button("Show Bookmarks") { model.isShowingBookmarks = true }
+            Button("Edit Bookmarks\u{2026}") { model.showBookmarks() }
                 .keyboardShortcut("b", modifiers: [.command, .option])
+                .disabled(model.bookmarks.items.isEmpty && model.bookmarks.problem == nil)
             Divider()
-            ForEach(model.bookmarks.items.prefix(30)) { bookmark in
-                Button(bookmark.title) { model.open(bookmark) }
+            if model.hidesNames {
+                Text("Names are hidden")
+            } else {
+                ForEach(model.bookmarks.items.prefix(30)) { bookmark in
+                    Button(bookmark.title) { model.open(bookmark) }
+                }
             }
         }
         CommandMenu("Tab") {
@@ -72,14 +95,14 @@ struct BrowserCommands: Commands {
             Button("Previous Tab") { model.selectTab(offset: -1) }
                 .keyboardShortcut(.tab, modifiers: [.control, .shift])
             Divider()
-            Button("Move Tab Left") { model.moveSelectedTab(by: -1) }.disabled(!model.canMoveSelectedTab(by: -1))
-            Button("Move Tab Right") { model.moveSelectedTab(by: 1) }.disabled(!model.canMoveSelectedTab(by: 1))
+            Button("Move Tab Up") { model.moveSelectedTab(by: -1) }.disabled(!model.canMoveSelectedTab(by: -1))
+            Button("Move Tab Down") { model.moveSelectedTab(by: 1) }.disabled(!model.canMoveSelectedTab(by: 1))
             Button("Close Other Tabs") { if let tab = model.selectedTab { model.closeOthers(than: tab) } }
                 .disabled(model.tabs.count < 2)
             Divider()
             ForEach(0..<8, id: \.self) { index in
                 if index < model.tabs.count {
-                    Button(model.tabs[index].title) { model.selectTab(at: index) }
+                    Button(model.hidesNames ? "Tab \(index + 1)" : model.tabs[index].title) { model.selectTab(at: index) }
                         .keyboardShortcut(KeyEquivalent(Character(String(index + 1))))
                 }
             }

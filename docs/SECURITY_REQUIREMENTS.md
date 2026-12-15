@@ -53,6 +53,6 @@ Status values:
 | CS-02 | Partial | Fetched only through the verified tunnel; a bad update keeps the old rules (`TrackerShieldTests`); no list in the app bundle; attribution in Settings. Missing: a libFuzzer target (3,000 random lines in `filters_tests.rs` so far), a capture of the fetch |
 | CS-04 | Partial | Lockdown removes WebTransport (Q8 to confirm); prefetch and WebAuthn not handled |
 | CS-06 | Not started | |
-| UI-01 | Partial | Committed origin only, punycode for non-ASCII, percent-encoded for undecodable hosts, userinfo hidden, IPv6 bracketed, lock / warning icon, IDN badge; fuzz corpus in `OriginDisplayFuzzTests`. The page shown follows the selected tab (fixed 14 Dec 2026: the address changed but the first tab's page stayed). Missing: registrable-domain emphasis (needs the Public Suffix List) |
+| UI-01 | Partial | Committed origin only, punycode for non-ASCII, percent-encoded for undecodable hosts, userinfo hidden, IPv6 bracketed, lock / warning icon, IDN badge; fuzz corpus in `OriginDisplayFuzzTests`. The page shown follows the selected tab (fixed 14 Dec 2026: the address changed but the first tab's page stayed). The address and VPN state stay on screen when the bar folds away or the sidebar is hidden (D-035). Missing: registrable-domain emphasis (needs the Public Suffix List) |
 | APP-05, APP-06, APP-07 | Not started | No dependencies yet, so APP-07 has nothing to pin |
 | APP-08 | Partial | See P0 table |

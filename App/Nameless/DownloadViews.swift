@@ -43,12 +43,12 @@ struct DownloadsButton: View {
             if !center.visibleItems.isEmpty || center.notice != nil {
                 Button { isOpen.toggle() } label: {
                     Image(systemName: needsAnswer ? "exclamationmark.triangle.fill" : center.activeCount > 0 ? "arrow.down.circle.fill" : "arrow.down.circle")
-                        .foregroundStyle(needsAnswer ? .orange : .primary)
+                        .foregroundStyle(needsAnswer ? Look.coral : Look.text)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.panel)
                 .help("Downloads")
                 .accessibilityLabel("Downloads")
-                .popover(isPresented: $isOpen, arrowEdge: .bottom) { DownloadsList(center: center) }
+                .popover(isPresented: $isOpen, arrowEdge: .bottom) { DownloadsList(center: center).preferredColorScheme(.dark) }
             }
         }
         .onChange(of: center.attention) { _, _ in isOpen = true }

@@ -78,11 +78,20 @@ struct NamelessHarnessApp: App {
                 store.proxyConfigurations = [proxy]
             },
             // With simulated drops, start on a page that is slow to draw: quick ones always recover.
-            homeURL: URL(string: "\(HarnessSchemeHandler.scheme)://test/"
+            // `NAMELESS_HARNESS_FRONT=start`: no page, so the empty tab shows.
+            homeURL: ProcessInfo.processInfo.environment["NAMELESS_HARNESS_FRONT"] == "start" ? nil : URL(string: "\(HarnessSchemeHandler.scheme)://test/"
                 + (ProcessInfo.processInfo.environment["NAMELESS_HARNESS_DROPS"] == nil ? "index.html" : "heavy.html")),
             // Control runs only: `open -a NamelessHarness --env NAMELESS_HARNESS_NO_RULES=1`.
             disableContentRules: ProcessInfo.processInfo.environment["NAMELESS_HARNESS_NO_RULES"] == "1",
-            bookmarks: { .inMemory() }
+            bookmarks: {
+                let store = BookmarkStore.inMemory()
+                if ProcessInfo.processInfo.environment["NAMELESS_HARNESS_FRONT"] != nil {
+                    for (name, host) in [("Mail", "mail"), ("Maps", "maps"), ("Library", "library"), ("News", "news")] {
+                        _ = store.add(title: name, url: URL(string: "https://\(host).example/")!)
+                    }
+                }
+                return store
+            }
         )
     )
 
@@ -98,6 +107,46 @@ struct NamelessHarnessApp: App {
             .task { await model.start() }
             .task { await Self.dropTunnel() }
             .task {
+                // `--env NAMELESS_HARNESS_FRONT=1`: in front of other windows without taking the keyboard,
+                // because WebKit does not draw a covered window. An address such as `nav-a.html` is opened too.
+                guard let page = ProcessInfo.processInfo.environment["NAMELESS_HARNESS_FRONT"] else { return }
+                try? await Task.sleep(for: .seconds(1))
+                for window in NSApp.windows where window.isVisible {
+                    window.level = .floating
+                    window.orderFrontRegardless()
+                    // The pointer in these tests is simulated: the user's own must not take part.
+                    window.ignoresMouseEvents = ProcessInfo.processInfo.environment["NAMELESS_HARNESS_POINTER"] != nil
+                }
+                if let url = URL(string: "\(HarnessSchemeHandler.scheme)://test/\(page)"), page.hasSuffix(".html") { model.activeController?.load(url) }
+                // `--env NAMELESS_HARNESS_WHEEL="20x30 -20x4"`: see `DebugInput`.
+                if let turns = ProcessInfo.processInfo.environment["NAMELESS_HARNESS_WHEEL"], !turns.isEmpty {
+                    try? await Task.sleep(for: .seconds(2))
+                    await DebugInput.wheel(turns, in: model)
+                }
+                // `--env NAMELESS_HARNESS_POINTER="700,400 100,300,click"`: the pointer moves there in the window, from
+                // the top left, and clicks. `design.html` shows the last place a page was told about.
+                for place in ProcessInfo.processInfo.environment["NAMELESS_HARNESS_POINTER"]?.split(separator: " ") ?? [] {
+                    try? await Task.sleep(for: .seconds(1))
+                    let parts = place.split(separator: ",").compactMap { Double($0) }
+                    guard parts.count == 2, let window = NSApp.windows.first(where: \.isVisible) else { return }
+                    for step in 0..<3 {
+                        guard let event = NSEvent.mouseEvent(with: .mouseMoved, location: NSPoint(x: parts[0] + Double(step), y: window.frame.height - parts[1]), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0) else { return }
+                        NSApp.postEvent(event, atStart: false)
+                        try? await Task.sleep(for: .milliseconds(30))
+                    }
+                    if place.hasSuffix(",click") {
+                        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                            if let event = NSEvent.mouseEvent(with: type, location: NSPoint(x: parts[0], y: window.frame.height - parts[1]), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1) { NSApp.postEvent(event, atStart: false) }
+                        }
+                        try? await Task.sleep(for: .seconds(1))
+                        model.addressFeedback = "clicked at \(place): \(model.activeController?.committedURL?.lastPathComponent ?? "no page"), folded \(model.isBarFolded), sidebar \(model.isSidebarShown), names hidden \(model.hidesNames), tabs \(model.tabs.count), window \(window.frame.origin)"
+                        continue
+                    }
+                    let said = try? await model.activeController?.webView.evaluateJavaScript("document.getElementById('where').textContent")
+                    model.addressFeedback = "pointer at \(place): page says \(said ?? "nothing")"
+                }
+            }
+            .task {
                 // `--env NAMELESS_HARNESS_PDF=1`: does saving work in the sandbox, without the print entitlement?
                 guard ProcessInfo.processInfo.environment["NAMELESS_HARNESS_PDF"] != nil else { return }
                 try? await Task.sleep(for: .seconds(4))
@@ -108,6 +157,8 @@ struct NamelessHarnessApp: App {
             }
         }
         .restorationBehavior(.disabled)
+        .windowStyle(.hiddenTitleBar)
+        .defaultSize(width: 1280, height: 820)
         .commands {
             BrowserCommands(model: model)
         }

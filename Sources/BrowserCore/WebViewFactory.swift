@@ -76,7 +76,7 @@ public enum WebViewFactory {
     /// For popups: WebKit supplies a configuration that shares the opener's process and store
     /// (popups inherit the opener's capsule, ISO-01). The caller must have checked the gate.
     static func makeWebView(configuration: WKWebViewConfiguration) -> WKWebView {
-        let webView = WKWebView(frame: .zero, configuration: configuration)
+        let webView = PageWebView(frame: .zero, configuration: configuration)
         webView.isInspectable = false
         webView.allowsLinkPreview = false   // APP-03: no link previews
         webView.customUserAgent = nil       // CS-08: stock WebKit UA, never spoofed

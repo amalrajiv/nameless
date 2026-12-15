@@ -80,11 +80,11 @@ struct FindBar: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            Image(systemName: "magnifyingglass").foregroundStyle(Look.dim)
             TextField("Find on page", text: $model.findText)
-                .textFieldStyle(.roundedBorder)
+                .textFieldStyle(.plain)
                 .autocorrectionDisabled()
-                .frame(maxWidth: 260)
+                .frame(width: 180)
                 .focused($isFocused)
                 .onSubmit { model.findNext(); isFocused = true }
                 .onExitCommand { model.closeFind() }
@@ -93,14 +93,18 @@ struct FindBar: View {
             Button { model.findNext() } label: { Image(systemName: "chevron.down") }
                 .help("Find Next").accessibilityLabel("Find Next")
             if model.findFailed {
-                Text("Not found").foregroundStyle(.secondary)
+                Text("Not found").foregroundStyle(Look.coral)
             }
-            Spacer()
-            Button("Done") { model.closeFind() }
+            Button { model.closeFind() } label: { Image(systemName: "xmark") }
+                .help("Done").accessibilityLabel("Done")
         }
-        .controlSize(.small)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 5)
+        .buttonStyle(.panel)
+        .font(.system(size: 13))
+        .padding(.leading, 16)
+        .padding(.trailing, 8)
+        .frame(height: 40)
+        .glassPanel(.capsule)
+        .fixedSize()
         .onAppear { isFocused = true }
         .onChange(of: model.findRequests) { _, _ in isFocused = true }
         .onChange(of: model.selectedTabID) { _, _ in model.forgetFindResult() }
@@ -116,8 +120,9 @@ struct ZoomButton: View {
         if let controller, controller.zoom != 1 {
             Button { controller.resetZoom() } label: { Text(controller.zoom, format: .percent.precision(.fractionLength(0))) }
                 .buttonStyle(.plain)
-                .font(.callout.monospacedDigit())
-                .foregroundStyle(.secondary)
+                .font(.system(size: 12, weight: .medium).monospacedDigit())
+                .foregroundStyle(Look.dim)
+                .fixedSize()
                 .help("Page zoom. Click for actual size.")
                 .accessibilityLabel("Page zoom \(Int((controller.zoom * 100).rounded())) percent. Reset to actual size")
         }
