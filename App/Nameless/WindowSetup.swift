@@ -47,12 +47,21 @@ struct PointerWatch: NSViewRepresentable {
 struct WindowSetup: NSViewRepresentable {
     /// A tall title bar puts the buttons in line with the sidebar's first row; the strip needs the low one.
     let isTall: Bool
+    /// The window became the one the user is in, and when it closes.
+    var becameFront: () -> Void = {}
+    var closed: () -> Void = {}
 
     func makeNSView(context: Context) -> SetupView { SetupView() }
-    func updateNSView(_ view: SetupView, context: Context) { view.isTall = isTall }
+    func updateNSView(_ view: SetupView, context: Context) {
+        view.isTall = isTall
+        view.becameFront = becameFront
+        view.closed = closed
+    }
 
     final class SetupView: NSView {
         var isTall = true { didSet { if isTall != oldValue { apply() } } }
+        var becameFront: () -> Void = {}
+        var closed: () -> Void = {}
         private var observers: [NSObjectProtocol] = []
 
         override func viewDidMoveToWindow() {
@@ -65,6 +74,13 @@ struct WindowSetup: NSViewRepresentable {
                     MainActor.assumeIsolated { self?.apply() }
                 })
             }
+            observers.append(NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: window, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.becameFront() }
+            })
+            observers.append(NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.closed() }
+            })
+            if window.isKeyWindow { becameFront() }
             apply()
         }
 

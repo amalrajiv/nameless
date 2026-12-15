@@ -109,7 +109,7 @@ struct ShieldStatus: View {
 }
 
 struct ShieldSettings: View {
-    let model: BrowserModel
+    let model: BrowserApp
 
     var body: some View {
         if let trackers = model.trackers {

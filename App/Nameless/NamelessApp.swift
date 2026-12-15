@@ -4,7 +4,7 @@ import Diagnostics
 @main
 struct NamelessApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
-    @State private var model = BrowserModel.makeProduction()
+    @State private var app = BrowserApp.makeProduction()
 
     init() {
         // ISO-02: no saved window state. In-memory default only; nothing is written. (Storing it
@@ -16,11 +16,8 @@ struct NamelessApp: App {
     }
 
     var body: some Scene {
-        Window("Nameless", id: "browser") {
-            BrowserWindow(model: model)
-                .frame(minWidth: 720, minHeight: 480)
-                .task { await model.start() }
-                .onAppear { appDelegate.receivesLinks = { model.receive($0) } }
+        WindowGroup(id: "browser") {
+            BrowserWindowRoot(app: app) { appDelegate.receivesLinks = { [app] in app.receive($0) } }
         }
         .restorationBehavior(.disabled)
         .windowStyle(.hiddenTitleBar)
@@ -28,10 +25,11 @@ struct NamelessApp: App {
 
         // Nameless → Settings… (⌘,): the VPN panel stays reachable while browsing.
         Settings {
-            NamelessSettings(model: model)
+            NamelessSettings(app: app)
         }
         .commands {
-            BrowserCommands(model: model)
+            BrowserCommands(app: app)
         }
     }
 }
+

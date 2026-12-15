@@ -6,13 +6,13 @@ import SessionIsolation
 
 /// Nameless → Settings… (⌘,): tabs along the top, as Mac apps do (D-039).
 struct NamelessSettings: View {
-    let model: BrowserModel
+    let app: BrowserApp
 
     var body: some View {
         TabView {
-            SwiftUI.Tab("VPN", systemImage: "lock.shield") { pane { ProtectionSetupView(model: model) } }
-            SwiftUI.Tab("Protection", systemImage: "shield.lefthalf.filled") { pane { ProtectionPane(model: model) } }
-            SwiftUI.Tab("Privacy", systemImage: "eye.slash") { pane { PrivacyPane(model: model) } }
+            SwiftUI.Tab("VPN", systemImage: "lock.shield") { pane { ProtectionSetupView(model: app) } }
+            SwiftUI.Tab("Protection", systemImage: "shield.lefthalf.filled") { pane { ProtectionPane(model: app) } }
+            SwiftUI.Tab("Privacy", systemImage: "eye.slash") { pane { PrivacyPane(model: app) } }
             SwiftUI.Tab("About", systemImage: "info.circle") { pane { AboutPane() } }
         }
         .frame(width: 640, height: 600)
@@ -48,7 +48,7 @@ struct SettingsCard<Content: View>: View {
 }
 
 struct ProtectionPane: View {
-    let model: BrowserModel
+    let model: BrowserApp
 
     var body: some View {
         ShieldSettings(model: model)
@@ -85,7 +85,7 @@ struct ProtectionPane: View {
 }
 
 struct PrivacyPane: View {
-    @Bindable var model: BrowserModel
+    @Bindable var model: BrowserApp
 
     var body: some View {
         SearchSettings(model: model)

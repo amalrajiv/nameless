@@ -64,7 +64,7 @@ Each module maps to a boundary from spec §17.3. Modules talk through protocols 
 
 | Module | Location | Owns | Status |
 |---|---|---|---|
-| `BrowserShell` | `App/Nameless/` | Window, sidebar, floating address bar, strip, start page, blocked-state UI (D-035) | Shell built; browsing stays gated |
+| `BrowserShell` | `App/Nameless/` | Windows (D-044), sidebar, floating address bar, strip, start page, blocked-state UI (D-035) | Shell built; browsing stays gated |
 | `BrowserCore` | `Sources/BrowserCore` | `WKWebViewConfiguration` factory, navigation policy, URL intake, host classification, trust decisions | Policy logic built and unit-tested |
 | `SessionIsolation` | `Sources/SessionIsolation` | Capsule lifecycle, per-capsule `WKWebsiteDataStore.nonPersistent()`, registry, wipe | Built and unit-tested |
 | `NetworkGuardian` | `Sources/NetworkGuardian` | Guardian state machine, evidence evaluation, `GateLatch`/`GatePass` | Built and unit-tested; no real evidence sources yet |

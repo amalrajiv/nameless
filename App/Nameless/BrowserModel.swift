@@ -55,48 +55,30 @@ final class Tab: Identifiable {
     }
 }
 
-/// App-level coordinator: wires the Network Guardian to capsules, tabs and system events.
-/// Holds no security policy of its own; every decision is delegated to the package modules.
+/// What every window shares (D-044): the Network Guardian and its capsules, settings, bookmarks, downloads,
+/// this session's site switches, locking and wiping, and links from other apps. Created once; each window
+/// has its own `BrowserModel` for its tabs. Holds no security policy of its own.
 @MainActor
 @Observable
-final class BrowserModel {
+final class BrowserApp {
     private(set) var guardianState: GuardianState = .unconfigured
-    private(set) var tabs: [Tab] = []
-    var selectedTabID: Tab.ID? {
-        willSet { carryBar() }
-        didSet { if selectedTabID != oldValue { selectedTab?.controller?.takeBar(folded: carriedBarIsFolded) } }
-    }
-    /// Short, non-identifying feedback for the address bar (never contains the URL).
-    var addressFeedback: String?
-    /// Bumped by Open Location (⌘L); the address bar takes keyboard focus on each change.
-    private(set) var addressFocusRequests = 0
-
-    func focusAddressBar() {
-        if !isOnStartPage { activeController?.showBar() }
-        addressFocusRequests += 1
-    }
-
-    // MARK: Window (D-035)
-
-    /// Hidden, it slides out over the page while the pointer is at the window's left edge. Stays as the user left it.
-    var isSidebarShown = !UserDefaults.standard.bool(forKey: "nameless.sidebar-hidden.v1") {
-        didSet { UserDefaults.standard.set(!isSidebarShown, forKey: "nameless.sidebar-hidden.v1") }
-    }
-    /// Other tabs' names and all bookmarks' names are drawn as blanks. Stays as the user left it.
-    var hidesNames = UserDefaults.standard.bool(forKey: "nameless.hides-names.v1") {
-        didSet { UserDefaults.standard.set(hidesNames, forKey: "nameless.hides-names.v1") }
-    }
-    /// The page has the whole height, and the address is shown in the sidebar or the strip.
-    var isBarFolded: Bool { activeController?.isBarFolded ?? false }
-    /// Where the bar was in the tab that is leaving the front.
-    private var carriedBarIsFolded = false
-    private func carryBar() { if let controller = selectedTab?.controller { carriedBarIsFolded = controller.isBarFolded } }
-    /// An empty tab: the address goes in the middle of the window, not in the bar.
-    var isOnStartPage: Bool { activeController.map { $0.committedURL == nil && $0.failure == nil } ?? false }
+    var isProtected: Bool { guardianState.isProtected }
     /// The VPN was verified in this run and is not now.
     var isStopped: Bool { wasProtected && !isProtected }
     private var wasProtected = false
     var hasSetup: Bool { tunnelSetup != nil || appTunnelSetup != nil }
+
+    /// Open windows, oldest first, and the one the user was last in.
+    private(set) var windows: [BrowserModel] = []
+    weak var frontWindow: BrowserModel?
+    private var targetWindow: BrowserModel? { frontWindow ?? windows.last }
+    /// Opens a window when one is needed and none is open. Set by the first window.
+    var openWindow: (() -> Void)?
+
+    /// Other tabs' names and all bookmarks' names are drawn as blanks. Stays as the user left it.
+    var hidesNames = UserDefaults.standard.bool(forKey: "nameless.hides-names.v1") {
+        didSet { UserDefaults.standard.set(hidesNames, forKey: "nameless.hides-names.v1") }
+    }
 
     // MARK: First-run setup (D-039)
 
@@ -114,7 +96,7 @@ final class BrowserModel {
 
     // MARK: Leaving the Mac (ISO-05, D-041)
 
-    /// Pages are covered, and only Touch ID or the Mac's password uncovers them.
+    /// Pages in every window are covered, and only Touch ID or the Mac's password uncovers them.
     private(set) var isLocked = false
     private(set) var lockProblem: String?
     var locksWhenMacLocks = UserDefaults.standard.object(forKey: "nameless.lock-when-mac-locks.v1") as? Bool ?? true {
@@ -127,17 +109,16 @@ final class BrowserModel {
     /// Asks for the user: Touch ID or the Mac's password. The DEBUG harness supplies its own.
     var confirmPresence: @MainActor () async -> Bool = PresenceCheck.ask
 
-    /// Something worth protecting is open.
+    /// Something worth protecting is open, in any window.
     var hasSession: Bool {
-        tabs.count > 1 || tabs.contains { $0.controller?.webView.url != nil || $0.controller?.isLoading == true || $0.pendingURL != nil }
-            || !downloads.visibleItems.isEmpty || !incomingLinks.waiting.isEmpty || !closedAddresses.isEmpty
+        windows.count > 1 || windows.contains(where: \.hasSession) || !downloads.visibleItems.isEmpty || !incomingLinks.waiting.isEmpty
     }
 
     func lockIfAsked() {
         guard locksWhenMacLocks, hasSession, !isLocked else { return }
         isLocked = true
         lockProblem = nil
-        for tab in tabs {
+        for tab in windows.flatMap(\.tabs) {
             tab.controller?.leaveFullScreen()
             tab.controller?.webView.pauseAllMediaPlayback()
         }
@@ -163,13 +144,13 @@ final class BrowserModel {
         let away = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
         if away < 60 { wipedThisAbsence = false }
         guard IdleWipe.isDue(secondsAway: away, minutes: wipeAfterMinutes, hasSession: hasSession, isPlayingMedia: false, wipedThisAbsence: wipedThisAbsence) else { return }
-        for tab in tabs {
+        for tab in windows.flatMap(\.tabs) {
             if await tab.controller?.webView.requestMediaPlaybackState() == .playing { return }
         }
         wipedThisAbsence = true
         newSession()
         isLocked = false
-        addressFeedback = "Nameless wiped your pages after \(wipeAfterMinutes) minutes away. Bookmarks stay."
+        targetWindow?.addressFeedback = "Nameless wiped your pages after \(wipeAfterMinutes) minutes away. Bookmarks stay."
     }
 
     // MARK: Links from other apps (APP-04, D-040)
@@ -179,20 +160,22 @@ final class BrowserModel {
     func receive(_ urls: [URL]) {
         for url in urls {
             if let refusal = incomingLinks.receive(url) {
-                addressFeedback = "Another app sent a link Nameless will not open: " + Self.message(for: refusal).lowercased()
+                targetWindow?.addressFeedback = "Another app sent a link Nameless will not open: " + Self.message(for: refusal).lowercased()
             }
         }
+        // A card needs a window to show in.
+        if windows.isEmpty, !incomingLinks.waiting.isEmpty { openWindow?() }
     }
 
-    /// The user chose to open it: now, or once the VPN is verified.
-    func openIncoming(_ url: URL) {
+    /// The user chose to open it, in `window`: now, or once the VPN is verified.
+    func openIncoming(_ url: URL, in window: BrowserModel) {
         incomingLinks.remove(url)
         if isProtected {
-            newTab()
-            open(url)
+            window.newTab()
+            window.open(url)
         } else {
             externalQueue.enqueue(url)
-            addressFeedback = "It opens once the VPN is verified."
+            window.addressFeedback = "It opens once the VPN is verified."
         }
     }
 
@@ -201,79 +184,15 @@ final class BrowserModel {
     /// Ends a session exception from Settings, and loads that site's open pages again so it applies.
     func restore(_ site: String, in list: SiteExceptions) {
         list.remove(site: site)
-        for tab in tabs where SiteExceptions.site(of: tab.controller?.committedURL).map({ $0 == site || $0.hasSuffix("." + site) }) == true {
+        for tab in windows.flatMap(\.tabs) where SiteExceptions.site(of: tab.controller?.committedURL).map({ $0 == site || $0.hasSuffix("." + site) }) == true {
             tab.controller?.reload()
         }
     }
 
-    /// Room every page leaves for the sidebar.
-    private var sideRoom: CGFloat = 0
-    func leaveRoom(side: CGFloat) {
-        sideRoom = side
-        for tab in tabs { tab.controller?.leaveRoom(side: side, bar: Look.barRoom) }
-    }
-
-    /// The selected tab's controller, only while browsing is allowed.
-    var activeController: BrowserTabController? {
-        guard isProtected, !contentShieldFailed, let controller = selectedTab?.controller, !controller.isSuspended else { return nil }
-        return controller
-    }
-
-    // MARK: Bookmarks
+    // MARK: Bookmarks, blocking, search
 
     /// The only thing Nameless saves about sites, and only what the user picks (D-031).
     let bookmarks: BookmarkStore
-    var isShowingBookmarks = false
-
-    func showBookmarks() {
-        isSidebarShown = true
-        isShowingBookmarks = true
-    }
-
-    var currentBookmark: Bookmark? { bookmarks.bookmark(for: activeController?.committedURL) }
-    var canBookmark: Bool {
-        guard let controller = activeController, controller.failure == nil else { return false }
-        return ["http", "https"].contains(controller.committedURL?.scheme?.lowercased() ?? "")
-    }
-
-    func toggleBookmark() {
-        guard canBookmark, let controller = activeController, let url = controller.committedURL else { return }
-        if let kept = currentBookmark {
-            bookmarks.remove(kept.id)
-        } else if !bookmarks.add(title: controller.title, url: url) {
-            showBookmarks() // says what is wrong
-        }
-    }
-
-    func open(_ bookmark: Bookmark, inNewTab: Bool = false) {
-        isShowingBookmarks = false
-        if inNewTab { newTab() }
-        open(bookmark.url)
-    }
-
-    // MARK: Save as PDF
-
-    func savePDF() {
-        guard let controller = activeController, controller.committedURL != nil else { return }
-        let panel = NSSavePanel()
-        panel.message = "Saves the page as a PDF. To print it, open it in Preview."
-        panel.nameFieldStringValue = controller.suggestedPDFName
-        panel.allowedContentTypes = [.pdf]
-        panel.directoryURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
-        panel.canCreateDirectories = true
-        panel.showsTagField = false
-        panel.begin { [weak self] response in
-            AppDelegate.clearOpenPanelMemory()
-            guard response == .OK, let file = panel.url else { return }
-            Task { @MainActor in
-                let saved = await controller.savePDF(to: file)
-                self?.addressFeedback = saved ? nil : "The PDF could not be saved."
-            }
-        }
-    }
-
-    // MARK: Ad and tracker blocking (CS-01, CS-02)
-
     /// `nil` in the offline harness.
     let trackers: TrackerShield?
     /// Sites where the user switched blocking off, until New Session or quit.
@@ -293,51 +212,12 @@ final class BrowserModel {
         Task { await trackers.update() }
     }
 
-    // MARK: Find on page
-
-    private(set) var isFinding = false
-    var findText = ""
-    private(set) var findFailed = false
-    private(set) var findRequests = 0
-
-    func openFind() {
-        guard activeController != nil else { return }
-        isFinding = true
-        findRequests += 1
-    }
-
-    func closeFind() {
-        isFinding = false
-        findFailed = false
-        findText = ""
-        if let webView = activeController?.webView { webView.window?.makeFirstResponder(webView) }
-    }
-
-    /// Another tab is in front: the last result was not about its page.
-    func forgetFindResult() { findFailed = false }
-
-    func findNext(backwards: Bool = false) {
-        guard let controller = activeController else { return }
-        guard isFinding, !findText.isEmpty else { return openFind() }
-        let text = findText
-        Task { findFailed = await !controller.find(text, backwards: backwards) }
-    }
-
-    func findWhileTyping(in controller: BrowserTabController) async {
-        guard !findText.isEmpty else { findFailed = false; return }
-        try? await Task.sleep(for: .milliseconds(150))
-        guard !Task.isCancelled else { return }
-        findFailed = await !controller.find(findText, restart: true)
-    }
-
-    // MARK: Search
-
     /// `nil` when search is off. The choice is a setting, saved on this Mac; searches are not.
     var searchEngine: SearchEngine? = SearchSetting.load() { didSet { SearchSetting.save(searchEngine) } }
 
-    private let guardian: NetworkGuardian
-    private let registry: CapsuleRegistry
-    private let environment: TabEnvironment
+    let guardian: NetworkGuardian
+    let registry: CapsuleRegistry
+    let environment: TabEnvironment
     let mode: ProtectionMode
     /// Setup and controls for the mode in use; the other one is `nil`. In the harness both are.
     let tunnelSetup: TunnelSetup?
@@ -347,7 +227,8 @@ final class BrowserModel {
     /// Compiled content rules. No tab is created until they are ready (fail-closed).
     let contentShield = ContentShield()
     private(set) var contentShieldFailed = false
-    private var externalQueue = PendingURLQueue()
+    /// Links the user chose to open before the VPN was verified.
+    var externalQueue = PendingURLQueue()
     private var started = false
     private var tasks: [Task<Void, Never>] = []
     private var pathMonitor: NWPathMonitor?
@@ -374,11 +255,10 @@ final class BrowserModel {
         } else {
             trackers = nil
         }
-        newTab()
     }
 
     /// Production wiring. Both modes answer all six NET-02 checks with real evidence.
-    static func makeProduction() -> BrowserModel {
+    static func makeProduction() -> BrowserApp {
         switch ProtectionMode.current {
         case .namelessOnly: return makeNamelessOnly()
         case .wholeMac: return makeWholeMac()
@@ -387,7 +267,7 @@ final class BrowserModel {
 
     /// The tunnel is inside the app: every web view's store is confined to its private proxy, and
     /// the checks ask through it (D-024).
-    private static func makeNamelessOnly() -> BrowserModel {
+    private static func makeNamelessOnly() -> BrowserApp {
         let setup = AppTunnelSetup()
         var environment = TabEnvironment.production
         environment.prepareStore = { [setup] in try setup.confine($0) }
@@ -397,7 +277,7 @@ final class BrowserModel {
             configuration.proxyConfigurations = [proxy.configuration()]
             return configuration
         }
-        return BrowserModel(
+        return BrowserApp(
             guardian: NetworkGuardian(
                 tunnel: AppTunnelStatusSource(tunnel: setup.tunnel),
                 exitVerifier: AppTunnelExitVerifier(tunnel: setup.tunnel),
@@ -411,11 +291,11 @@ final class BrowserModel {
     /// The system VPN: VPN status, configuration read-back and handshake age from the system and the
     /// extension (a-c), Mullvad's exit check over IPv4 and IPv6 (d, e), and a probe forced onto the
     /// physical interface (f).
-    private static func makeWholeMac() -> BrowserModel {
+    private static func makeWholeMac() -> BrowserApp {
         let setup = TunnelSetup()
         var environment = TabEnvironment.production
         environment.listConnection = { .ephemeral } // macOS sends everything through the tunnel
-        return BrowserModel(
+        return BrowserApp(
             guardian: NetworkGuardian(
                 tunnel: ManagedTunnelStatusSource(manager: setup.manager),
                 exitVerifier: MullvadExitVerifier(),
@@ -426,12 +306,25 @@ final class BrowserModel {
         )
     }
 
-    var selectedTab: Tab? { tabs.first { $0.id == selectedTabID } }
-    var isProtected: Bool { guardianState.isProtected }
+    // MARK: Windows
+
+    func register(_ window: BrowserModel) {
+        guard !windows.contains(where: { $0 === window }) else { return }
+        windows.append(window)
+        if frontWindow == nil { frontWindow = window }
+    }
+
+    /// A window closed: its tabs' capsules are destroyed now, not left running out of sight.
+    func unregister(_ window: BrowserModel) {
+        window.destroyTabs()
+        windows.removeAll { $0 === window }
+        if frontWindow === window { frontWindow = windows.last }
+    }
 
     // MARK: Lifecycle
 
-    func start() async {
+    /// Once, for the first window.
+    func start(firstWindow: BrowserModel) async {
         guard !started else { return }
         started = true
         Task.detached(priority: .utility) { _ = PublicSuffixList.bundled } // ready before the first address
@@ -439,7 +332,7 @@ final class BrowserModel {
         contentShieldFailed = contentShield.state != .ready
         trackers?.onChange = { [weak self] in
             guard let self, let lists = trackers?.ruleLists else { return }
-            for tab in tabs { tab.controller?.setTrackerLists(lists) }
+            for tab in windows.flatMap(\.tabs) { tab.controller?.setTrackerLists(lists) }
         }
         await trackers?.load()
         tasks.append(Task { [weak self] in
@@ -468,49 +361,9 @@ final class BrowserModel {
         })
         await appTunnelSetup?.load()
         #if DEBUG
-        openDebugAddresses()
+        firstWindow.openDebugAddresses()
         #endif
     }
-
-    #if DEBUG
-    /// DEBUG only: `open -a Nameless --env NAMELESS_DEBUG_OPEN="https://a https://b"` queues these
-    /// addresses in tabs, through the normal address checks; they load once the tunnel is verified.
-    /// Used by the disk-trace audit (docs/experiments/ISO-02.md), which cannot type into the app.
-    private func openDebugAddresses() {
-        // `--env NAMELESS_DEBUG_LOCK=5`: lock that many seconds after launch, as if the Mac had locked.
-        if let seconds = ProcessInfo.processInfo.environment["NAMELESS_DEBUG_LOCK"].flatMap(Double.init) {
-            Task { try? await Task.sleep(for: .seconds(seconds)); lockIfAsked() }
-        }
-        // `--env NAMELESS_DEBUG_SETUP=1`: setup from that step, even with a configuration (0 to 2).
-        if let step = ProcessInfo.processInfo.environment["NAMELESS_DEBUG_SETUP"].flatMap(Int.init) { setupStep = step }
-        let list = ProcessInfo.processInfo.environment["NAMELESS_DEBUG_OPEN"] ?? ""
-        for (index, address) in list.split(separator: " ").enumerated() {
-            if index > 0 || selectedTab == nil { newTab() }
-            submitAddress(String(address))
-        }
-        if let times = ProcessInfo.processInfo.environment["NAMELESS_DEBUG_LOADS"].flatMap(Int.init), let url = list.split(separator: " ").first.flatMap({ URL(string: String($0)) }) {
-            Task {
-                while !isProtected { try? await Task.sleep(for: .milliseconds(200)) }
-                if times > 0 { try? await Task.sleep(for: .seconds(5)) }
-                await DebugInput.load(url, times: times, in: self) // 0: the page opened at launch
-            }
-        }
-        if let sites = ProcessInfo.processInfo.environment["NAMELESS_DEBUG_SURVEY"] {
-            Task {
-                while !isProtected { try? await Task.sleep(for: .milliseconds(200)) }
-                try? await Task.sleep(for: .seconds(4))
-                await DebugInput.survey(sites, in: self)
-            }
-        }
-        if let turns = ProcessInfo.processInfo.environment["NAMELESS_DEBUG_WHEEL"] {
-            Task {
-                for _ in 0..<100 where activeController?.committedURL == nil { try? await Task.sleep(for: .milliseconds(200)) }
-                try? await Task.sleep(for: .seconds(6)) // the page draws itself in steps
-                await DebugInput.wheel(turns, in: self)
-            }
-        }
-    }
-    #endif
 
     private func apply(_ state: GuardianState) {
         guardianState = state
@@ -518,168 +371,25 @@ final class BrowserModel {
         registry.apply(state)
         guard state.isProtected else { return }
         wasProtected = true
-        activateWaitingTabs()
+        // Links the user opened while waiting go to the window they were last in.
+        let waiting = externalQueue.drain(gateOpen: guardian.latch.isOpen)
+        for window in windows { window.activateWaitingTabs(adding: window === targetWindow ? waiting : []) }
         updateTrackersIfDue()
     }
 
-    /// Called only after the Guardian reports .protected. Each capsule re-checks the latch itself.
-    private func activateWaitingTabs() {
-        // Content rules must be in place before any web view exists (ISO-01, TLS-02, CS-03).
-        guard let compiled = contentShield.ruleLists else { return }
-        let ruleLists = environment.disableContentRules ? [] : compiled
-        for url in externalQueue.drain(gateOpen: guardian.latch.isOpen) {
-            let tab = makeTab()
-            tab.pendingURL = url
-            tabs.append(tab)
-        }
-        for tab in tabs where tab.capsule.state != .destroyed {
-            tab.capsule.requireReverification() // no-op unless suspended
-            do {
-                if let controller = tab.controller {
-                    if tab.capsule.state == .waitingForNetworkVerification {
-                        try tab.capsule.activate()
-                        _ = controller.resumeIfAllowed()
-                    }
-                } else {
-                    tab.controller = try BrowserTabController(
-                        capsule: tab.capsule, latch: guardian.latch, ruleLists: ruleLists,
-                        scope: environment.scope, schemeHandlers: environment.schemeHandlers,
-                        downloads: downloads, trackerLists: trackers?.ruleLists ?? [], exceptions: siteExceptions, relaxedSites: relaxedSites, scriptlessSites: scriptlessSites,
-                        prepareStore: environment.prepareStore
-                    )
-                    tab.controller?.leaveRoom(side: sideRoom, bar: Look.barRoom)
-                    if tab.id == selectedTabID { tab.controller?.takeBar(folded: carriedBarIsFolded) }
-                    if tab.pendingURL == nil { tab.pendingURL = environment.homeURL }
-                }
-                if let url = tab.pendingURL {
-                    tab.pendingURL = nil
-                    addressFeedback = nil // "It will open after the tunnel is verified": now it does.
-                    tab.controller?.load(url)
-                }
-            } catch {
-                // Gate closed again between the state change and here: stay blocked.
-                return
-            }
-        }
-    }
-
-    // MARK: Tabs
-
-    func newTab() {
-        let tab = makeTab()
-        tabs.append(tab)
-        selectedTabID = tab.id
-        if isProtected { activateWaitingTabs() }
-    }
-
-    private func makeTab() -> Tab {
-        Tab(capsule: registry.makeCapsule())
-    }
-
-    func closeSelectedTab() {
-        guard let tab = selectedTab else { return }
-        close(tab)
-    }
-
-    func close(_ tab: Tab) {
-        guard let index = tabs.firstIndex(where: { $0.id == tab.id }) else { return }
-        if let url = tab.controller?.committedURL ?? tab.pendingURL {
-            closedAddresses.append(url)
-            closedAddresses.removeFirst(max(0, closedAddresses.count - 10))
-        }
-        if tab.id == selectedTabID { carryBar() }
-        registry.destroy(tab.capsule.id)
-        tab.controller = nil
-        tabs.remove(at: index)
-        if tabs.isEmpty { newTab() }
-        // The tab that took its place, or the one before it.
-        if selectedTabID == tab.id { selectedTabID = tabs[min(index, tabs.count - 1)].id }
-    }
-
-    func closeOthers(than tab: Tab) {
-        for other in tabs where other.id != tab.id { close(other) }
-        selectedTabID = tab.id
-    }
-
-    /// Addresses of the last closed tabs, newest last. In memory only, and gone with New Session. The
-    /// tabs themselves are gone for good: a reopened one starts without cookies or sign-ins.
-    private var closedAddresses: [URL] = []
-    var canReopenTab: Bool { !closedAddresses.isEmpty }
-
-    func reopenClosedTab() {
-        guard let url = closedAddresses.popLast() else { return }
-        newTab()
-        open(url)
-    }
-
-    /// `offset` places to the right, going round at the ends.
-    func selectTab(offset: Int) {
-        guard let index = tabs.firstIndex(where: { $0.id == selectedTabID }) else { return }
-        selectedTabID = tabs[((index + offset) % tabs.count + tabs.count) % tabs.count].id
-    }
-
-    func selectTab(at index: Int) {
-        guard tabs.indices.contains(index) else { return }
-        selectedTabID = tabs[index].id
-    }
-
-    /// Puts a tab where another one is, for dragging in the strip.
-    func move(_ id: Tab.ID, to target: Tab.ID) {
-        guard id != target, let from = tabs.firstIndex(where: { $0.id == id }), let to = tabs.firstIndex(where: { $0.id == target }) else { return }
-        tabs.insert(tabs.remove(at: from), at: to)
-    }
-
-    func canMoveSelectedTab(by offset: Int) -> Bool {
-        tabs.firstIndex { $0.id == selectedTabID }.map { tabs.indices.contains($0 + offset) } ?? false
-    }
-
-    func moveSelectedTab(by offset: Int) {
-        guard let index = tabs.firstIndex(where: { $0.id == selectedTabID }), tabs.indices.contains(index + offset) else { return }
-        tabs.swapAt(index, index + offset)
-    }
-
-    /// ISO-05 New Session: destroy every capsule, release every store, forget queued URLs.
+    /// ISO-05 New Session, for every window: destroy every capsule, release every store, forget queued URLs.
     func newSession() {
-        closeFind()
         registry.destroyAll()
         downloads.wipe()
         externalQueue.clear()
         incomingLinks.clear()
-        closedAddresses = []
         siteExceptions.clear()
         relaxedSites.clear()
         scriptlessSites.clear()
-        for tab in tabs { tab.controller = nil }
-        tabs.removeAll()
-        carriedBarIsFolded = false
-        addressFeedback = nil
-        newTab()
+        for window in windows { window.startOver() }
     }
 
-    // MARK: Address bar
-
-    func submitAddress(_ text: String) {
-        switch URLIntake.interpretTyped(text, engine: searchEngine) {
-        case .failure(let rejection):
-            addressFeedback = Self.message(for: rejection)
-        case .success(let url):
-            open(url)
-        }
-    }
-
-    /// Opens an address the user chose, in the selected tab.
-    private func open(_ url: URL) {
-        guard let tab = selectedTab else { return }
-        if isProtected, let controller = tab.controller {
-            controller.load(url) // A refusal is shown as the tab's error page.
-            addressFeedback = nil
-        } else {
-            tab.pendingURL = url
-            addressFeedback = "Nothing was loaded. The address will open after the VPN tunnel is verified."
-        }
-    }
-
-    private static func message(for rejection: URLIntake.Rejection) -> String {
+    static func message(for rejection: URLIntake.Rejection) -> String {
         switch rejection {
         case .empty: return "Enter an address."
         case .unsupportedScheme: return "Only http and https addresses can be opened."
@@ -744,6 +454,394 @@ final class BrowserModel {
         monitor.start(queue: DispatchQueue(label: "app.nameless.path-monitor"))
         pathMonitor = monitor
     }
+}
+
+/// One window (D-044): its tabs, its address bar and find bar. Everything shared lives in `app`; the
+/// properties below pass it through, so views can ask the window.
+@MainActor
+@Observable
+final class BrowserModel {
+    let app: BrowserApp
+    private(set) var tabs: [Tab] = []
+    var selectedTabID: Tab.ID? {
+        willSet { carryBar() }
+        didSet { if selectedTabID != oldValue { selectedTab?.controller?.takeBar(folded: carriedBarIsFolded) } }
+    }
+    /// Short, non-identifying feedback for the address bar (never contains the URL).
+    var addressFeedback: String?
+    /// Bumped by Open Location (⌘L); the address bar takes keyboard focus on each change.
+    private(set) var addressFocusRequests = 0
+
+    /// Nothing happens until `start`: SwiftUI may make a window's model more than once.
+    init(app: BrowserApp) { self.app = app }
+
+    func focusAddressBar() {
+        if !isOnStartPage { activeController?.showBar() }
+        addressFocusRequests += 1
+    }
+
+    // MARK: Shared, passed through
+
+    var guardianState: GuardianState { app.guardianState }
+    var isProtected: Bool { app.isProtected }
+    var isStopped: Bool { app.isStopped }
+    var hasSetup: Bool { app.hasSetup }
+    var showsSetup: Bool { app.showsSetup }
+    var setupStep: Int? { get { app.setupStep } set { app.setupStep = newValue } }
+    func finishSetup() { app.finishSetup() }
+    var hidesNames: Bool { get { app.hidesNames } set { app.hidesNames = newValue } }
+    var isLocked: Bool { app.isLocked }
+    var lockProblem: String? { app.lockProblem }
+    func lockIfAsked() { app.lockIfAsked() }
+    func unlock() async { await app.unlock() }
+    func panicWipe() { app.panicWipe() }
+    /// New Session wipes every window.
+    func newSession() { app.newSession() }
+    var incomingLinks: IncomingLinks { app.incomingLinks }
+    func openIncoming(_ url: URL) { app.openIncoming(url, in: self) }
+    func ignoreIncoming(_ url: URL) { app.ignoreIncoming(url) }
+    var bookmarks: BookmarkStore { app.bookmarks }
+    var trackers: TrackerShield? { app.trackers }
+    var siteExceptions: SiteExceptions { app.siteExceptions }
+    var relaxedSites: SiteExceptions { app.relaxedSites }
+    var scriptlessSites: SiteExceptions { app.scriptlessSites }
+    var searchEngine: SearchEngine? { get { app.searchEngine } set { app.searchEngine = newValue } }
+    var mode: ProtectionMode { app.mode }
+    var tunnelSetup: TunnelSetup? { app.tunnelSetup }
+    var appTunnelSetup: AppTunnelSetup? { app.appTunnelSetup }
+    var downloads: DownloadCenter { app.downloads }
+    var contentShieldFailed: Bool { app.contentShieldFailed }
+
+    // MARK: Window (D-035)
+
+    /// Hidden, it slides out over the page while the pointer is at the window's left edge. Stays as the user left it.
+    var isSidebarShown = !UserDefaults.standard.bool(forKey: "nameless.sidebar-hidden.v1") {
+        didSet { UserDefaults.standard.set(!isSidebarShown, forKey: "nameless.sidebar-hidden.v1") }
+    }
+    /// The page has the whole height, and the address is shown in the sidebar or the strip.
+    var isBarFolded: Bool { activeController?.isBarFolded ?? false }
+    /// Where the bar was in the tab that is leaving the front.
+    private var carriedBarIsFolded = false
+    private func carryBar() { if let controller = selectedTab?.controller { carriedBarIsFolded = controller.isBarFolded } }
+    /// An empty tab: the address goes in the middle of the window, not in the bar.
+    var isOnStartPage: Bool { activeController.map { $0.committedURL == nil && $0.failure == nil } ?? false }
+
+    /// Something worth protecting is open in this window.
+    var hasSession: Bool {
+        tabs.count > 1 || tabs.contains { $0.controller?.webView.url != nil || $0.controller?.isLoading == true || $0.pendingURL != nil }
+            || !closedAddresses.isEmpty
+    }
+
+    /// Room every page leaves for the sidebar.
+    private var sideRoom: CGFloat = 0
+    func leaveRoom(side: CGFloat) {
+        sideRoom = side
+        for tab in tabs { tab.controller?.leaveRoom(side: side, bar: Look.barRoom) }
+    }
+
+    /// The selected tab's controller, only while browsing is allowed.
+    var activeController: BrowserTabController? {
+        guard isProtected, !contentShieldFailed, let controller = selectedTab?.controller, !controller.isSuspended else { return nil }
+        return controller
+    }
+
+    // MARK: Bookmarks
+
+    var isShowingBookmarks = false
+
+    func showBookmarks() {
+        isSidebarShown = true
+        isShowingBookmarks = true
+    }
+
+    var currentBookmark: Bookmark? { bookmarks.bookmark(for: activeController?.committedURL) }
+    var canBookmark: Bool {
+        guard let controller = activeController, controller.failure == nil else { return false }
+        return ["http", "https"].contains(controller.committedURL?.scheme?.lowercased() ?? "")
+    }
+
+    func toggleBookmark() {
+        guard canBookmark, let controller = activeController, let url = controller.committedURL else { return }
+        if let kept = currentBookmark {
+            bookmarks.remove(kept.id)
+        } else if !bookmarks.add(title: controller.title, url: url) {
+            showBookmarks() // says what is wrong
+        }
+    }
+
+    func open(_ bookmark: Bookmark, inNewTab: Bool = false) {
+        isShowingBookmarks = false
+        if inNewTab { newTab() }
+        open(bookmark.url)
+    }
+
+    // MARK: Save as PDF
+
+    func savePDF() {
+        guard let controller = activeController, controller.committedURL != nil else { return }
+        let panel = NSSavePanel()
+        panel.message = "Saves the page as a PDF. To print it, open it in Preview."
+        panel.nameFieldStringValue = controller.suggestedPDFName
+        panel.allowedContentTypes = [.pdf]
+        panel.directoryURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
+        panel.canCreateDirectories = true
+        panel.showsTagField = false
+        panel.begin { [weak self] response in
+            AppDelegate.clearOpenPanelMemory()
+            guard response == .OK, let file = panel.url else { return }
+            Task { @MainActor in
+                let saved = await controller.savePDF(to: file)
+                self?.addressFeedback = saved ? nil : "The PDF could not be saved."
+            }
+        }
+    }
+
+    // MARK: Find on page
+
+    private(set) var isFinding = false
+    var findText = ""
+    private(set) var findFailed = false
+    private(set) var findRequests = 0
+
+    func openFind() {
+        guard activeController != nil else { return }
+        isFinding = true
+        findRequests += 1
+    }
+
+    func closeFind() {
+        isFinding = false
+        findFailed = false
+        findText = ""
+        if let webView = activeController?.webView { webView.window?.makeFirstResponder(webView) }
+    }
+
+    /// Another tab is in front: the last result was not about its page.
+    func forgetFindResult() { findFailed = false }
+
+    func findNext(backwards: Bool = false) {
+        guard let controller = activeController else { return }
+        guard isFinding, !findText.isEmpty else { return openFind() }
+        let text = findText
+        Task { findFailed = await !controller.find(text, backwards: backwards) }
+    }
+
+    func findWhileTyping(in controller: BrowserTabController) async {
+        guard !findText.isEmpty else { findFailed = false; return }
+        try? await Task.sleep(for: .milliseconds(150))
+        guard !Task.isCancelled else { return }
+        findFailed = await !controller.find(findText, restart: true)
+    }
+
+    var selectedTab: Tab? { tabs.first { $0.id == selectedTabID } }
+
+    // MARK: Lifecycle
+
+    /// The window is on screen: it joins the app, and the app starts with the first one.
+    func start() async {
+        app.register(self)
+        if tabs.isEmpty { newTab() }
+        await app.start(firstWindow: self)
+    }
+
+    #if DEBUG
+    /// DEBUG only: `open -a Nameless --env NAMELESS_DEBUG_OPEN="https://a https://b"` queues these
+    /// addresses in tabs, through the normal address checks; they load once the tunnel is verified.
+    /// Used by the disk-trace audit (docs/experiments/ISO-02.md), which cannot type into the app.
+    func openDebugAddresses() {
+        // `--env NAMELESS_DEBUG_LOCK=5`: lock that many seconds after launch, as if the Mac had locked.
+        if let seconds = ProcessInfo.processInfo.environment["NAMELESS_DEBUG_LOCK"].flatMap(Double.init) {
+            Task { try? await Task.sleep(for: .seconds(seconds)); lockIfAsked() }
+        }
+        // `--env NAMELESS_DEBUG_SETUP=1`: setup from that step, even with a configuration (0 to 2).
+        if let step = ProcessInfo.processInfo.environment["NAMELESS_DEBUG_SETUP"].flatMap(Int.init) { setupStep = step }
+        let list = ProcessInfo.processInfo.environment["NAMELESS_DEBUG_OPEN"] ?? ""
+        for (index, address) in list.split(separator: " ").enumerated() {
+            if index > 0 || selectedTab == nil { newTab() }
+            submitAddress(String(address))
+        }
+        if let times = ProcessInfo.processInfo.environment["NAMELESS_DEBUG_LOADS"].flatMap(Int.init), let url = list.split(separator: " ").first.flatMap({ URL(string: String($0)) }) {
+            Task {
+                while !isProtected { try? await Task.sleep(for: .milliseconds(200)) }
+                if times > 0 { try? await Task.sleep(for: .seconds(5)) }
+                await DebugInput.load(url, times: times, in: self) // 0: the page opened at launch
+            }
+        }
+        if let sites = ProcessInfo.processInfo.environment["NAMELESS_DEBUG_SURVEY"] {
+            Task {
+                while !isProtected { try? await Task.sleep(for: .milliseconds(200)) }
+                try? await Task.sleep(for: .seconds(4))
+                await DebugInput.survey(sites, in: self)
+            }
+        }
+        if let turns = ProcessInfo.processInfo.environment["NAMELESS_DEBUG_WHEEL"] {
+            Task {
+                for _ in 0..<100 where activeController?.committedURL == nil { try? await Task.sleep(for: .milliseconds(200)) }
+                try? await Task.sleep(for: .seconds(6)) // the page draws itself in steps
+                await DebugInput.wheel(turns, in: self)
+            }
+        }
+    }
+    #endif
+
+    /// Called only after the Guardian reports .protected. Each capsule re-checks the latch itself.
+    func activateWaitingTabs(adding queued: [URL] = []) {
+        // Content rules must be in place before any web view exists (ISO-01, TLS-02, CS-03).
+        guard let compiled = app.contentShield.ruleLists else { return }
+        let ruleLists = app.environment.disableContentRules ? [] : compiled
+        for url in queued {
+            let tab = makeTab()
+            tab.pendingURL = url
+            tabs.append(tab)
+        }
+        for tab in tabs where tab.capsule.state != .destroyed {
+            tab.capsule.requireReverification() // no-op unless suspended
+            do {
+                if let controller = tab.controller {
+                    if tab.capsule.state == .waitingForNetworkVerification {
+                        try tab.capsule.activate()
+                        _ = controller.resumeIfAllowed()
+                    }
+                } else {
+                    tab.controller = try BrowserTabController(
+                        capsule: tab.capsule, latch: app.guardian.latch, ruleLists: ruleLists,
+                        scope: app.environment.scope, schemeHandlers: app.environment.schemeHandlers,
+                        downloads: app.downloads, trackerLists: app.trackers?.ruleLists ?? [], exceptions: app.siteExceptions, relaxedSites: app.relaxedSites, scriptlessSites: app.scriptlessSites,
+                        prepareStore: app.environment.prepareStore
+                    )
+                    tab.controller?.leaveRoom(side: sideRoom, bar: Look.barRoom)
+                    if tab.id == selectedTabID { tab.controller?.takeBar(folded: carriedBarIsFolded) }
+                    if tab.pendingURL == nil { tab.pendingURL = app.environment.homeURL }
+                }
+                if let url = tab.pendingURL {
+                    tab.pendingURL = nil
+                    addressFeedback = nil // "It will open after the tunnel is verified": now it does.
+                    tab.controller?.load(url)
+                }
+            } catch {
+                // Gate closed again between the state change and here: stay blocked.
+                return
+            }
+        }
+    }
+
+    // MARK: Tabs
+
+    func newTab() {
+        let tab = makeTab()
+        tabs.append(tab)
+        selectedTabID = tab.id
+        if isProtected { activateWaitingTabs() }
+    }
+
+    private func makeTab() -> Tab {
+        Tab(capsule: app.registry.makeCapsule())
+    }
+
+    func closeSelectedTab() {
+        guard let tab = selectedTab else { return }
+        close(tab)
+    }
+
+    func close(_ tab: Tab) {
+        guard let index = tabs.firstIndex(where: { $0.id == tab.id }) else { return }
+        if let url = tab.controller?.committedURL ?? tab.pendingURL {
+            closedAddresses.append(url)
+            closedAddresses.removeFirst(max(0, closedAddresses.count - 10))
+        }
+        if tab.id == selectedTabID { carryBar() }
+        app.registry.destroy(tab.capsule.id)
+        tab.controller = nil
+        tabs.remove(at: index)
+        if tabs.isEmpty { newTab() }
+        // The tab that took its place, or the one before it.
+        if selectedTabID == tab.id { selectedTabID = tabs[min(index, tabs.count - 1)].id }
+    }
+
+    func closeOthers(than tab: Tab) {
+        for other in tabs where other.id != tab.id { close(other) }
+        selectedTabID = tab.id
+    }
+
+    /// Addresses of the last closed tabs, newest last. In memory only, and gone with New Session. The
+    /// tabs themselves are gone for good: a reopened one starts without cookies or sign-ins.
+    private var closedAddresses: [URL] = []
+    var canReopenTab: Bool { !closedAddresses.isEmpty }
+
+    func reopenClosedTab() {
+        guard let url = closedAddresses.popLast() else { return }
+        newTab()
+        open(url)
+    }
+
+    /// `offset` places to the right, going round at the ends.
+    func selectTab(offset: Int) {
+        guard let index = tabs.firstIndex(where: { $0.id == selectedTabID }) else { return }
+        selectedTabID = tabs[((index + offset) % tabs.count + tabs.count) % tabs.count].id
+    }
+
+    func selectTab(at index: Int) {
+        guard tabs.indices.contains(index) else { return }
+        selectedTabID = tabs[index].id
+    }
+
+    /// Puts a tab where another one is, for dragging in the strip.
+    func move(_ id: Tab.ID, to target: Tab.ID) {
+        guard id != target, let from = tabs.firstIndex(where: { $0.id == id }), let to = tabs.firstIndex(where: { $0.id == target }) else { return }
+        tabs.insert(tabs.remove(at: from), at: to)
+    }
+
+    func canMoveSelectedTab(by offset: Int) -> Bool {
+        tabs.firstIndex { $0.id == selectedTabID }.map { tabs.indices.contains($0 + offset) } ?? false
+    }
+
+    func moveSelectedTab(by offset: Int) {
+        guard let index = tabs.firstIndex(where: { $0.id == selectedTabID }), tabs.indices.contains(index + offset) else { return }
+        tabs.swapAt(index, index + offset)
+    }
+
+    /// After the app's wipe: this window starts again with one empty tab. The capsules are already gone.
+    func startOver() {
+        closeFind()
+        closedAddresses = []
+        for tab in tabs { tab.controller = nil }
+        tabs.removeAll()
+        carriedBarIsFolded = false
+        addressFeedback = nil
+        isShowingBookmarks = false
+        newTab()
+    }
+
+    /// The window closed: its tabs go, and their capsules with them.
+    func destroyTabs() {
+        for tab in tabs { app.registry.destroy(tab.capsule.id); tab.controller = nil }
+        tabs.removeAll()
+        closedAddresses = []
+    }
+
+    // MARK: Address bar
+
+    func submitAddress(_ text: String) {
+        switch URLIntake.interpretTyped(text, engine: searchEngine) {
+        case .failure(let rejection):
+            addressFeedback = BrowserApp.message(for: rejection)
+        case .success(let url):
+            open(url)
+        }
+    }
+
+    /// Opens an address the user chose, in the selected tab.
+    func open(_ url: URL) {
+        guard let tab = selectedTab else { return }
+        if isProtected, let controller = tab.controller {
+            controller.load(url) // A refusal is shown as the tab's error page.
+            addressFeedback = nil
+        } else {
+            tab.pendingURL = url
+            addressFeedback = "Nothing was loaded. The address will open after the VPN tunnel is verified."
+        }
+    }
+
 }
 
 enum SearchSetting {

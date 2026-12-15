@@ -130,7 +130,7 @@ struct ZoomButton: View {
 }
 
 struct SearchSettings: View {
-    @Bindable var model: BrowserModel
+    @Bindable var model: BrowserApp
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {

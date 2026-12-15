@@ -292,7 +292,9 @@ struct IncomingLinkCards: View {
 
     var body: some View {
         let waiting = model.incomingLinks.waiting
-        if let url = waiting.first {
+        // Only in the window the user is in, not once per window.
+        let isFront = model.app.frontWindow === model || model.app.frontWindow == nil
+        if isFront, let url = waiting.first {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
                     Label("A link from another app", systemImage: "arrow.down.forward.app").font(.system(size: 12, weight: .semibold)).foregroundStyle(Look.dim)

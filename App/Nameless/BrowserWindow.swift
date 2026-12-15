@@ -30,7 +30,7 @@ struct BrowserWindow: View {
             }
         }
             .ignoresSafeArea()
-            .background(WindowSetup(isTall: model.isSidebarShown))
+            .background(WindowSetup(isTall: model.isSidebarShown, becameFront: { [model] in model.app.frontWindow = model }, closed: { [model] in model.app.unregister(model) }))
             .background(Look.deepInk.ignoresSafeArea())
         // ⌘= zooms in too: "+" needs Shift on most keyboards.
         .background {
@@ -435,4 +435,36 @@ struct WebViewHost: NSViewRepresentable {
             if let holder = webView.superview, holder.isHidden != hide { holder.isHidden = hide }
         }
     }
+}
+
+/// One browser window and its own model (D-044).
+struct BrowserWindowRoot: View {
+    let app: BrowserApp
+    var harnessBanner: String? = nil
+    let onFirstAppear: () -> Void
+    @State private var model: BrowserModel
+    @Environment(\.openWindow) private var openWindow
+
+    init(app: BrowserApp, harnessBanner: String? = nil, onFirstAppear: @escaping () -> Void = {}) {
+        self.app = app
+        self.harnessBanner = harnessBanner
+        self.onFirstAppear = onFirstAppear
+        _model = State(initialValue: BrowserModel(app: app))
+    }
+
+    var body: some View {
+        BrowserWindow(model: model, harnessBanner: harnessBanner)
+            .frame(minWidth: 720, minHeight: 480)
+            .focusedSceneValue(\.browserWindow, model)
+            .task { await model.start() }
+            .onAppear {
+                onFirstAppear()
+                if app.openWindow == nil { app.openWindow = { [openWindow] in openWindow(id: "browser") } }
+            }
+    }
+}
+
+extension FocusedValues {
+    /// The window in front, for the menus.
+    @Entry var browserWindow: BrowserModel?
 }

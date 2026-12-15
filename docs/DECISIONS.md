@@ -214,3 +214,12 @@ Until now element full screen was off: a full-screen page hides Nameless's own a
 - Left, as in other browsers: once the banner fades, a page can draw what it likes.
 - Checked 15 Dec 2026 on w3schools.com's video: the click entered full screen, the banner named www.w3schools.com, Esc left.
 - Seen while testing, strict mode only: WebM video (Wikimedia Commons) reports no compatible source, and opening an `.mp4` file as the page itself fails to load. MP4 inside a page plays. Relaxing the site is the way round.
+
+## D-044 More than one window
+`BrowserApp` holds what all windows share: the Network Guardian and capsule registry, content rules and blocking lists, bookmarks, downloads, this session's site switches, search and hiding settings, locking, the idle wipe, and links from other apps. Each window has its own `BrowserModel` with its tabs, address bar, find bar and sidebar state; it passes shared questions through to the app, so views ask their window.
+- Every tab in every window still has its own capsule and store (ISO-01); a second window shares nothing with the first except what `BrowserApp` holds, none of it page data.
+- **Closing a window destroys its tabs' capsules at once.** Measured 15 Dec 2026: with a page in each of two windows, closing one took the WebKit page processes from 4 to 2 within 2 seconds.
+- **New Session and the panic and idle wipes clear every window**; each starts again with one empty tab. Locking covers every window.
+- Menus act on the window in front (`FocusedValues.browserWindow`). File → New Window is ⌘N; New Session stays ⇧⌘N.
+- A link from another app shows its card only in the window the user was last in, and opens there. If no window is open, one opens for it.
+- A window's model does nothing until the window starts, because SwiftUI may create a view's state more than once.

@@ -161,7 +161,7 @@ final class AppTunnelSetup {
 
 /// The VPN section of Settings and of the blocked screen: which mode, and that mode's setup.
 struct ProtectionSetupView: View {
-    let model: BrowserModel
+    let model: BrowserApp
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {

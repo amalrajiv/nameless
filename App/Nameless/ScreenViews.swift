@@ -170,7 +170,7 @@ struct GateBlockedView: View {
                     }
                     .padding(.top, 4)
                 } else if model.hasSetup {
-                    ProtectionSetupView(model: model)
+                    ProtectionSetupView(model: model.app)
                     Text("Nameless loads nothing, creates no website storage and never falls back to your normal network until the VPN is connected and verified.")
                         .font(.system(size: 13)).foregroundStyle(Look.dim)
                 }

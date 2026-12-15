@@ -65,7 +65,8 @@ struct NamelessHarnessApp: App {
         }
     }
 
-    @State private var model = BrowserModel(
+    /// One shared app and one window: the harness has only one (D-044).
+    private static let app = BrowserApp(
         guardian: Self.guardian,
         environment: TabEnvironment(
             scope: .offlineHarness(scheme: HarnessSchemeHandler.scheme),
@@ -94,6 +95,7 @@ struct NamelessHarnessApp: App {
             }
         )
     )
+    @State private var model = BrowserModel(app: Self.app)
 
     var body: some Scene {
         Window("Nameless Offline Harness", id: "harness") {
@@ -104,6 +106,7 @@ struct NamelessHarnessApp: App {
                     : "OFFLINE TEST HARNESS: fake tunnel, no network access. Not a real Nameless session."
             )
             .frame(minWidth: 820, minHeight: 600)
+            .focusedSceneValue(\.browserWindow, model)
             .task { await model.start() }
             .task { await Self.dropTunnel() }
             .task {
@@ -160,7 +163,7 @@ struct NamelessHarnessApp: App {
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1280, height: 820)
         .commands {
-            BrowserCommands(model: model)
+            BrowserCommands(app: Self.app)
         }
     }
 }
