@@ -40,6 +40,16 @@ struct ShieldPanel: View {
                     }
                 }
                 .toggleStyle(.switch)
+                Toggle(isOn: Binding(get: { controller.runsScripts }, set: { controller.setScripts($0) })) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("JavaScript")
+                        if !controller.runsScripts {
+                            Text("Off. The page is quieter and harder to track, but parts of it may not work.")
+                                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+                .toggleStyle(.switch)
                 let blocks = model.trackers?.isReady == true
                 if blocks {
                     Toggle(isOn: Binding(get: { !model.siteExceptions.contains(controller.committedURL) }, set: { controller.setBlocking($0) })) {
@@ -47,7 +57,7 @@ struct ShieldPanel: View {
                     }
                     .toggleStyle(.switch)
                 }
-                Text(blocks ? "Both come back on with a new session or when you quit." : "It comes back on with a new session or when you quit.")
+                Text("Everything here comes back on with a new session or when you quit.")
                     .font(.callout).foregroundStyle(.secondary)
                 Divider()
             }

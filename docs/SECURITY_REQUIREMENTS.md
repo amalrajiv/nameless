@@ -52,7 +52,8 @@ Status values:
 | CS-01 | Partial | EasyList and EasyPrivacy through adblock-rust, per-site switch for the session (D-034). `TrackerBlockingTests`: no request of any kind, WebSocket and beacon included, reaches a listed host. `LiveListTests`: eight real sites. Missing: the privacy-test-pages run, a packet capture |
 | CS-02 | Partial | Fetched only through the verified tunnel; a bad update keeps the old rules (`TrackerShieldTests`); no list in the app bundle; attribution in Settings. Missing: a libFuzzer target (3,000 random lines in `filters_tests.rs` so far), a capture of the fetch |
 | CS-04 | Partial | Lockdown removes WebTransport (Q8 to confirm); prefetch and WebAuthn not handled |
-| CS-06 | Not started | |
+| CS-06 | Partial | JavaScript off per site for the session, from the site panel (D-042). Per-site third-party script and frame blocking not built: it needs site names in a rule list on disk |
+| CS-07 | Done | Tracking tags removed from top-level addresses before the request (`LinkCleaner`, `alternateRequest`); Global Privacy Control on every request; no DNT (D-042) |
 | UI-01 | Partial | Committed origin only, punycode for non-ASCII, percent-encoded for undecodable hosts, userinfo hidden, IPv6 bracketed, lock / warning icon, IDN badge; fuzz corpus in `OriginDisplayFuzzTests`. The page shown follows the selected tab (fixed 14 Dec 2026: the address changed but the first tab's page stayed). The address and VPN state stay on screen when the bar folds away or the sidebar is hidden (D-035). The registrable domain is set apart from the rest of the host everywhere a site is named, and questions name it first (D-038). |
 | APP-05, APP-06, APP-07 | Not started | No dependencies yet, so APP-07 has nothing to pin |
 | APP-08 | Partial | See P0 table |

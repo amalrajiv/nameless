@@ -53,13 +53,18 @@ struct ProtectionPane: View {
     var body: some View {
         ShieldSettings(model: model)
         SettingsCard(title: "Changed for this session") {
-            let relaxed = model.relaxedSites.sites.sorted(), unblocked = model.siteExceptions.sites.sorted()
-            if relaxed.isEmpty && unblocked.isEmpty {
-                Text("Every site is strict and has ads and trackers blocked. If a site does not work, switch one of them off in its shield panel.")
+            let relaxed = model.relaxedSites.sites.sorted(), unblocked = model.siteExceptions.sites.sorted(), scriptless = model.scriptlessSites.sites.sorted()
+            if relaxed.isEmpty && unblocked.isEmpty && scriptless.isEmpty {
+                Text("Every site is strict, has ads and trackers blocked and runs JavaScript. Change one in its shield panel.")
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
-            ForEach(relaxed, id: \.self) { row($0, what: "Strict mode off", undo: "Make Strict") { model.restore($0, strict: true) } }
-            ForEach(unblocked, id: \.self) { row($0, what: "Blocking off", undo: "Block Again") { model.restore($0, strict: false) } }
+            ForEach(relaxed, id: \.self) { row($0, what: "Strict mode off", undo: "Make Strict") { model.restore($0, in: model.relaxedSites) } }
+            ForEach(unblocked, id: \.self) { row($0, what: "Blocking off", undo: "Block Again") { model.restore($0, in: model.siteExceptions) } }
+            ForEach(scriptless, id: \.self) { row($0, what: "JavaScript off", undo: "Turn On") { model.restore($0, in: model.scriptlessSites) } }
+        }
+        SettingsCard(title: "On every site") {
+            Text("Tracking tags such as utm_source, fbclid and gclid are removed from addresses before they load, and every site is told you do not want your data sold or shared (Global Privacy Control). No Do Not Track header is sent: it is ignored, and it makes a browser easier to recognise.")
+                .font(.callout).fixedSize(horizontal: false, vertical: true)
         }
         SettingsCard(title: "Strict mode") {
             Text("On by default for every site. It turns off features that attacks often use: WebAssembly, 3D, peer-to-peer connections, the web database, file previews, web audio and service workers. Turning it off for a site brings them back, with JavaScript still slower than in Safari.")

@@ -28,6 +28,7 @@ public enum WebViewFactory {
         // BrowserTabController sets this per navigation (web schemes only); this is the default.
         configuration.defaultWebpagePreferences.preferredHTTPSNavigationPolicy = .errorOnFailure
         configuration.defaultWebpagePreferences.allowsContentJavaScript = true
+        configuration.defaultWebpagePreferences.globalPrivacyControlEnabled = true // CS-07
         configuration.upgradeKnownHostsToHTTPS = true
         // CS-08: the name Safari gives sites, so Nameless looks like every other Safari (D-037).
         configuration.applicationNameForUserAgent = safariName

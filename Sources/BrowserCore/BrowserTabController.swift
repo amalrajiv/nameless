@@ -79,6 +79,8 @@ public final class BrowserTabController: NSObject {
     @ObservationIgnored private let exceptions: SiteExceptions
     /// Sites the user moved out of Lockdown, for this session (ISO-03).
     @ObservationIgnored private let relaxedSites: SiteExceptions
+    /// Sites where the user turned JavaScript off, for this session (CS-06).
+    @ObservationIgnored private let scriptlessSites: SiteExceptions
     @ObservationIgnored private var trackerLists: [WKContentRuleList] = []
     @ObservationIgnored private var blocksTrackers = true
     @ObservationIgnored private let downloads: DownloadCenter
@@ -103,11 +105,13 @@ public final class BrowserTabController: NSObject {
         trackerLists: [WKContentRuleList] = [],
         exceptions: SiteExceptions? = nil,
         relaxedSites: SiteExceptions? = nil,
+        scriptlessSites: SiteExceptions? = nil,
         prepareStore: ((WKWebsiteDataStore) throws -> Void)? = nil
     ) throws {
         self.downloads = downloads ?? DownloadCenter()
         self.exceptions = exceptions ?? SiteExceptions()
         self.relaxedSites = relaxedSites ?? SiteExceptions()
+        self.scriptlessSites = scriptlessSites ?? SiteExceptions()
         self.capsule = capsule
         self.latch = latch
         self.scope = scope
@@ -246,6 +250,15 @@ public final class BrowserTabController: NSObject {
         relaxedSites.set(!on, for: url)
         reload()
     }
+
+    /// JavaScript for the site that is showing, until New Session or quit (CS-06). Loads the page again.
+    public func setScripts(_ on: Bool) {
+        guard let url = committedURL else { return }
+        scriptlessSites.set(!on, for: url)
+        reload()
+    }
+
+    public var runsScripts: Bool { !scriptlessSites.contains(committedURL) }
 
     /// The page that is showing runs in WebKit's compatible mode instead of Lockdown.
     public var isRelaxed: Bool { relaxedSites.contains(committedURL) }
@@ -708,6 +721,16 @@ extension BrowserTabController: WKNavigationDelegate {
             // Re-assert the hardened engine for every navigation (ISO-03, TLS-01). A site the user relaxed
             // gets WebKit's compatible mode: never unrestricted, and never with JIT.
             preferences.securityRestrictionMode = isMainFrame && relaxedSites.contains(url) ? .maximizeCompatibility : .lockdown
+            // CS-07: the privacy signal on every request of the page, and no tracking tags in its address.
+            preferences.globalPrivacyControlEnabled = true
+            if isMainFrame {
+                preferences.allowsContentJavaScript = !scriptlessSites.contains(url)
+                if let clean = LinkCleaner.clean(url) {
+                    var request = navigationAction.request
+                    request.url = clean
+                    preferences.alternateRequest = request
+                }
+            }
             preferences.preferredHTTPSNavigationPolicy = Self.httpsPolicy(for: url)
             return (.allow, preferences)
         case .block(let reason):

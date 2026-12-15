@@ -192,8 +192,8 @@ final class BrowserModel {
     func ignoreIncoming(_ url: URL) { incomingLinks.remove(url) }
 
     /// Ends a session exception from Settings, and loads that site's open pages again so it applies.
-    func restore(_ site: String, strict: Bool) {
-        (strict ? relaxedSites : siteExceptions).remove(site: site)
+    func restore(_ site: String, in list: SiteExceptions) {
+        list.remove(site: site)
         for tab in tabs where SiteExceptions.site(of: tab.controller?.committedURL).map({ $0 == site || $0.hasSuffix("." + site) }) == true {
             tab.controller?.reload()
         }
@@ -273,6 +273,8 @@ final class BrowserModel {
     let siteExceptions = SiteExceptions()
     /// Sites out of Lockdown, until New Session or quit (ISO-03, D-037).
     let relaxedSites = SiteExceptions()
+    /// Sites with JavaScript off, until New Session or quit (CS-06, D-042).
+    let scriptlessSites = SiteExceptions()
 
     private func updateTrackersIfDue() {
         guard isProtected, let trackers, trackers.isDue() else { return }
@@ -535,7 +537,7 @@ final class BrowserModel {
                     tab.controller = try BrowserTabController(
                         capsule: tab.capsule, latch: guardian.latch, ruleLists: ruleLists,
                         scope: environment.scope, schemeHandlers: environment.schemeHandlers,
-                        downloads: downloads, trackerLists: trackers?.ruleLists ?? [], exceptions: siteExceptions, relaxedSites: relaxedSites,
+                        downloads: downloads, trackerLists: trackers?.ruleLists ?? [], exceptions: siteExceptions, relaxedSites: relaxedSites, scriptlessSites: scriptlessSites,
                         prepareStore: environment.prepareStore
                     )
                     tab.controller?.leaveRoom(side: sideRoom, bar: Look.barRoom)
@@ -639,6 +641,7 @@ final class BrowserModel {
         closedAddresses = []
         siteExceptions.clear()
         relaxedSites.clear()
+        scriptlessSites.clear()
         for tab in tabs { tab.controller = nil }
         tabs.removeAll()
         carriedBarIsFolded = false

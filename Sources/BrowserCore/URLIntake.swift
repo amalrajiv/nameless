@@ -94,7 +94,8 @@ public struct IncomingLinks: Sendable {
         switch URLIntake.parseExternal(url.absoluteString) {
         case .failure(let rejection):
             return rejection
-        case .success(let accepted):
+        case .success(var accepted):
+            accepted = LinkCleaner.clean(accepted) ?? accepted // what the card shows is what will load
             if !waiting.contains(accepted), waiting.count < PendingURLQueue.capacity { waiting.append(accepted) }
             return nil
         }
