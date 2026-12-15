@@ -1,4 +1,5 @@
 import SwiftUI
+import WebKit
 import BrowserCore
 import NetworkGuardian
 
@@ -203,10 +204,12 @@ struct NavigationButtons: View {
         Group {
             Button { controller?.goBack() } label: { Image(systemName: "chevron.left") }
                 .disabled(!(controller?.canGoBackOrDismiss ?? false))
-                .help("Back").accessibilityLabel("Back")
+                .help("Back. Right-click for earlier pages.").accessibilityLabel("Back")
+                .contextMenu { pages(controller?.backPages ?? []) }
             Button { controller?.goForward() } label: { Image(systemName: "chevron.right") }
                 .disabled(!(controller?.canGoForward ?? false))
-                .help("Forward").accessibilityLabel("Forward")
+                .help("Forward. Right-click for later pages.").accessibilityLabel("Forward")
+                .contextMenu { pages(controller?.forwardPages ?? []) }
             if controller?.isLoading == true {
                 Button { controller?.stopLoading() } label: { Image(systemName: "xmark") }
                     .help("Stop").accessibilityLabel("Stop")
@@ -217,6 +220,41 @@ struct NavigationButtons: View {
             }
         }
         .buttonStyle(.panel)
+    }
+}
+
+extension NavigationButtons {
+    /// This tab's earlier or later pages. Kept by WebKit in memory for the tab, and gone with it.
+    @ViewBuilder func pages(_ list: [WKBackForwardListItem]) -> some View {
+        ForEach(Array(list.prefix(15).enumerated()), id: \.offset) { _, page in
+            Button(page.title.flatMap { $0.isEmpty ? nil : $0 } ?? OriginDisplay.make(for: page.url)?.summary ?? "Page") { controller?.go(to: page) }
+        }
+    }
+}
+
+/// Where the link under the pointer leads (D-045), the owner's part set apart, so a link cannot pass
+/// for someone else's. Read from the page as the pointer moves.
+struct LinkPreview: View {
+    let url: URL
+
+    var body: some View {
+        HStack(spacing: 6) {
+            if let display = OriginDisplay.make(for: url) {
+                SecurityIcon(display: display).font(.system(size: 10, weight: .semibold))
+                OriginText(display: display).font(.system(size: 12, weight: .semibold)).layoutPriority(1)
+                let rest = url.path(percentEncoded: false) + (url.query().map { "?" + $0 } ?? "")
+                if rest.count > 1 { Text(rest).font(.system(size: 12)).foregroundStyle(Look.dim).lineLimit(1).truncationMode(.middle) }
+            } else {
+                Text(url.absoluteString).font(.system(size: 12)).lineLimit(1).truncationMode(.middle)
+            }
+        }
+        .padding(.horizontal, 12)
+        .frame(height: 28)
+        .frame(maxWidth: 520, alignment: .leading)
+        .fixedSize(horizontal: true, vertical: false)
+        .glassPanel(.capsule)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 

@@ -20,7 +20,7 @@ public final class BrowserTabController: NSObject {
     public let capsule: Capsule
     public let webView: WKWebView
     @ObservationIgnored private let latch: GateLatch
-    @ObservationIgnored private let scope: NavigationScope
+    @ObservationIgnored let scope: NavigationScope
     @ObservationIgnored private var permissions = PermissionPolicy()
     @ObservationIgnored private var observations: [NSKeyValueObservation] = []
 
@@ -51,6 +51,18 @@ public final class BrowserTabController: NSObject {
     public private(set) var zoom: Double = 1
     /// The address bar is out of the page's way. The shell then shows the address elsewhere.
     public private(set) var isBarFolded = false
+    /// The link under the pointer, as it reads now (D-045). Shown so the user sees where it leads.
+    public internal(set) var hoveredLink: URL?
+    /// A link the user chose to open elsewhere: a new tab, in front or behind, or a new window.
+    @ObservationIgnored public var onOpen: ((URL, OpenPlace) -> Void)?
+    /// Words chosen from the right-click menu, for the user's search engine.
+    @ObservationIgnored public var onSearch: ((String) -> Void)?
+    /// The user's search engine's name, or `nil` when search is off.
+    @ObservationIgnored public var searchEngineName: (() -> String?)?
+    @ObservationIgnored var contextTarget: ContextTarget?
+    @ObservationIgnored var nextOpenPlace: OpenPlace?
+    @ObservationIgnored var isReadingPointer = false
+
     /// A page has taken the whole screen (D-043).
     public private(set) var isFullScreen = false
     /// The page's background, for the space beside it.
@@ -123,7 +135,12 @@ public final class BrowserTabController: NSObject {
         webView.navigationDelegate = self
         webView.uiDelegate = self
         observeWebView()
-        (webView as? PageWebView)?.onUserScroll = { [weak self] in self?.userScrolled($0, $1) }
+        if let page = webView as? PageWebView {
+            page.onUserScroll = { [weak self] in self?.userScrolled($0, $1) }
+            page.onRightClick = { [weak self] in self?.readContextTarget(at: $0) }
+            page.editMenu = { [weak self] in self?.editMenu($0) }
+            page.onPointer = { [weak self] in self?.pointerMoved($0) }
+        }
         capsule.onSuspend { [weak self] in self?.suspendContent() }
         capsule.onDestroy { [weak self] in self?.tearDown() }
     }
@@ -157,6 +174,11 @@ public final class BrowserTabController: NSObject {
         }
         return decision
     }
+
+    /// The pages before and after this one in this tab, nearest first, for the back and forward menus.
+    public var backPages: [WKBackForwardListItem] { webView.backForwardList.backList.reversed() }
+    public var forwardPages: [WKBackForwardListItem] { webView.backForwardList.forwardList }
+    public func go(to page: WKBackForwardListItem) { if mayProceed { webView.go(to: page) } }
 
     /// Back first dismisses an error page, returning to the page that was showing.
     public func goBack() {
@@ -522,6 +544,16 @@ public final class BrowserTabController: NSObject {
         return decision == .allow ? nil : .addressNotAllowed
     }
 
+    /// A download the user chose from the right-click menu: the same checks and question as any other.
+    public func startDownload(of url: URL) {
+        guard refusal(for: url) == nil else { downloads.refused(.addressNotAllowed); return }
+        Task {
+            let download = await webView.startDownload(using: URLRequest(url: url))
+            loadIsUsers = true
+            begin(download, from: url)
+        }
+    }
+
     /// WebKit turned a navigation into a download: refuse it, or ask the user.
     private func begin(_ download: WKDownload, from url: URL?) {
         let gesture = download.isUserInitiated || loadIsUsers
@@ -718,6 +750,13 @@ extension BrowserTabController: WKNavigationDelegate {
         )
         let decision = NavigationPolicy.decide(request, gateOpen: latch.isOpen, capsuleActive: capsule.mayLoadContent, scope: scope)
 
+        // ⌘-click or a middle click on a link: a new tab, behind unless Shift is held (D-045).
+        if decision == .allow, isMainFrame, navigationAction.targetFrame != nil, navigationAction.navigationType == .linkActivated,
+           navigationAction.modifierFlags.contains(.command) || (webView as? PageWebView)?.takeMiddleClick() == true {
+            onOpen?(url, .newTab(inBackground: !navigationAction.modifierFlags.contains(.shift)))
+            return (.cancel, preferences)
+        }
+
         switch decision {
         case .allow:
             if isMainFrame {
@@ -838,18 +877,22 @@ extension BrowserTabController: WKNavigationDelegate {
 // MARK: - WKUIDelegate
 
 extension BrowserTabController: WKUIDelegate {
-    /// PD-05: no new windows. WebKit only calls this on a user gesture because
-    /// `javaScriptCanOpenWindowsAutomatically` is false. A user-clicked `target=_blank` link opens
-    /// in this tab instead, after the normal navigation policy.
+    /// PD-05: no new windows a page controls. WebKit only calls this on a user gesture because
+    /// `javaScriptCanOpenWindowsAutomatically` is false.
     public func webView(
         _ webView: WKWebView,
         createWebViewWith configuration: WKWebViewConfiguration,
         for navigationAction: WKNavigationAction,
         windowFeatures: WKWindowFeatures
     ) -> WKWebView? {
+        // Never a window the page controls: the address goes to a new tab of its own (D-045), and the page
+        // gets no handle on it. Only after the user's own click; WebKit asks for nothing else.
         SecurityLog.record(.popupRefused)
-        if navigationAction.navigationType == .linkActivated, let url = navigationAction.request.url {
-            load(url)
+        guard let url = navigationAction.request.url, mayProceed else { return nil }
+        if isWeb(url) {
+            onOpen?(url, place(for: navigationAction))
+        } else if navigationAction.navigationType == .linkActivated {
+            load(url) // mailto: and the like: the usual question, in this tab
         }
         return nil
     }

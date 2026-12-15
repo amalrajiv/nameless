@@ -11,6 +11,12 @@ struct SidebarPeekTests {
         #expect(peek.wants(at: CGPoint(x: 90, y: 16), isOut: false))
     }
 
+    /// A window away from the screen's edge: the pointer has to stop inside it, so the strip is not a sliver.
+    @Test func theEdgeIsWideEnoughToFind() {
+        #expect(peek.wants(at: CGPoint(x: 10, y: 400), isOut: false))
+        #expect(!peek.wants(at: CGPoint(x: SidebarPeek.edge, y: 400), isOut: false))
+    }
+
     @Test func staysWhileThePointerIsOnIt() {
         #expect(peek.wants(at: CGPoint(x: 200, y: 400), isOut: true))
         #expect(!peek.wants(at: CGPoint(x: 300, y: 400), isOut: true))

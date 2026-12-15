@@ -94,4 +94,46 @@ final class PageWebView: WKWebView {
         if isOnScrollBar { onUserScroll?(nil, event) }
         isOnScrollBar = false
     }
+
+    // MARK: Menus, middle clicks and links under the pointer (D-045)
+
+    /// Before WebKit builds its menu: find out what is under the pointer.
+    var onRightClick: ((NSEvent) -> Void)?
+    /// Changes WebKit's menu before it shows.
+    var editMenu: ((NSMenu) -> Void)?
+    /// The pointer moved over the page, or left it (`nil`).
+    var onPointer: ((NSEvent?) -> Void)?
+    /// When the middle button was last pressed: the link that follows opens in a background tab.
+    private(set) var middleClickedAt: Date?
+
+    override func rightMouseDown(with event: NSEvent) {
+        onRightClick?(event)
+        super.rightMouseDown(with: event)
+    }
+
+    override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
+        editMenu?(menu)
+        super.willOpenMenu(menu, with: event)
+    }
+
+    override func otherMouseDown(with event: NSEvent) {
+        if event.buttonNumber == 2 { middleClickedAt = .now }
+        super.otherMouseDown(with: event)
+    }
+
+    /// True once, shortly after a middle click.
+    func takeMiddleClick() -> Bool {
+        defer { middleClickedAt = nil }
+        return middleClickedAt.map { Date.now.timeIntervalSince($0) < 1 } ?? false
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        super.mouseMoved(with: event)
+        onPointer?(event)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        super.mouseExited(with: event)
+        onPointer?(nil)
+    }
 }

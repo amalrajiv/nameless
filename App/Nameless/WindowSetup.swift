@@ -28,12 +28,21 @@ struct PointerWatch: NSViewRepresentable {
             guard window != nil else { return }
             monitor = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .mouseEntered, .mouseExited]) { [weak self] event in
                 MainActor.assumeIsolated {
-                    guard let self, let window = self.window, event.window === window else { return }
-                    let place = CGPoint(x: event.locationInWindow.x, y: window.frame.height - event.locationInWindow.y)
-                    self.moved(CGRect(origin: .zero, size: window.frame.size).contains(place) ? place : nil)
+                    guard let self, let window = self.window else { return }
+                    self.moved(Self.place(of: event, in: window))
                 }
                 return event
             }
+        }
+
+        /// Where the pointer is in this window, from its top left; `nil` when it is outside the window or
+        /// over another window in front of it. Worked out from the screen, so it does not matter which window
+        /// macOS sent the movement to.
+        static func place(of event: NSEvent, in window: NSWindow) -> CGPoint? {
+            let onScreen = event.window.map { $0.convertPoint(toScreen: event.locationInWindow) } ?? event.locationInWindow
+            guard window.frame.contains(onScreen),
+                  NSWindow.windowNumber(at: onScreen, belowWindowWithWindowNumber: 0) == window.windowNumber else { return nil }
+            return CGPoint(x: onScreen.x - window.frame.minX, y: window.frame.maxY - onScreen.y)
         }
 
         func stop() {

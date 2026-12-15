@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import BrowserCore
 
@@ -143,6 +144,16 @@ struct TabRow: View {
             return true
         }
         .contextMenu {
+            let url = tab.controller?.committedURL
+            Button("Reload") { tab.controller?.reload() }.disabled(tab.controller == nil)
+            Button("Duplicate Tab") { if let url { model.open(url, at: .newTab(inBackground: false), from: tab) } }.disabled(url == nil)
+            Button("Open in New Window") { if let url { model.app.openInNewWindow(url) } }.disabled(url == nil)
+            Button("Copy Address") {
+                NSPasteboard.general.clearContents()
+                if let url { NSPasteboard.general.setString(url.absoluteString, forType: .string) }
+            }
+            .disabled(url == nil)
+            Divider()
             Button("Close Tab") { model.close(tab) }
             Button("Close Other Tabs") { model.closeOthers(than: tab) }.disabled(model.tabs.count < 2)
         }

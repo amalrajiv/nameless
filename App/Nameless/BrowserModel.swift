@@ -98,6 +98,7 @@ final class BrowserApp {
 
     /// Pages in every window are covered, and only Touch ID or the Mac's password uncovers them.
     private(set) var isLocked = false
+    @ObservationIgnored private var macLockWatch: MacLockWatch?
     private(set) var lockProblem: String?
     var locksWhenMacLocks = UserDefaults.standard.object(forKey: "nameless.lock-when-mac-locks.v1") as? Bool ?? true {
         didSet { UserDefaults.standard.set(locksWhenMacLocks, forKey: "nameless.lock-when-mac-locks.v1") }
@@ -180,6 +181,18 @@ final class BrowserApp {
     }
 
     func ignoreIncoming(_ url: URL) { incomingLinks.remove(url) }
+
+    // MARK: Links opened elsewhere (D-045)
+
+    /// Addresses waiting for a window the user asked for. The next window to start takes the first.
+    private(set) var addressesForNewWindows: [URL] = []
+
+    func openInNewWindow(_ url: URL) {
+        addressesForNewWindows.append(url)
+        openWindow?()
+    }
+
+    func takeAddressForNewWindow() -> URL? { addressesForNewWindows.isEmpty ? nil : addressesForNewWindows.removeFirst() }
 
     /// Ends a session exception from Settings, and loads that site's open pages again so it applies.
     func restore(_ site: String, in list: SiteExceptions) {
@@ -423,11 +436,9 @@ final class BrowserApp {
         workspaceObservers.append(center.addObserver(forName: NSWorkspace.screensDidSleepNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.lockIfAsked() }
         })
-        for name in ["com.apple.screenIsLocked", "com.apple.screensaver.didstart"] {
-            workspaceObservers.append(DistributedNotificationCenter.default().addObserver(forName: Notification.Name(name), object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.lockIfAsked() }
-            })
-        }
+        // Delivered at once even while Nameless is behind another app: by default macOS holds these back
+        // until the app comes forward, so a quick lock and unlock never reached it (D-041).
+        macLockWatch = MacLockWatch { [weak self] in self?.lockIfAsked() }
         workspaceObservers.append(center.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [tunnel = appTunnelSetup?.tunnel] _ in
             Task {
                 await guardian.invalidate(.systemDidWake)
@@ -640,7 +651,10 @@ final class BrowserModel {
     /// The window is on screen: it joins the app, and the app starts with the first one.
     func start() async {
         app.register(self)
-        if tabs.isEmpty { newTab() }
+        if tabs.isEmpty {
+            newTab()
+            if let url = app.takeAddressForNewWindow() { open(url) }
+        }
         await app.start(firstWindow: self)
     }
 
@@ -710,6 +724,9 @@ final class BrowserModel {
                         prepareStore: app.environment.prepareStore
                     )
                     tab.controller?.leaveRoom(side: sideRoom, bar: Look.barRoom)
+                    tab.controller?.onOpen = { [weak self, weak tab] url, place in if let self, let tab { self.open(url, at: place, from: tab) } }
+                    tab.controller?.onSearch = { [weak self] words in self?.search(words) }
+                    tab.controller?.searchEngineName = { [weak app] in app?.searchEngine?.displayName }
                     if tab.id == selectedTabID { tab.controller?.takeBar(folded: carriedBarIsFolded) }
                     if tab.pendingURL == nil { tab.pendingURL = app.environment.homeURL }
                 }
@@ -800,6 +817,29 @@ final class BrowserModel {
         tabs.swapAt(index, index + offset)
     }
 
+    // MARK: Links opened elsewhere (D-045)
+
+    /// A link the user chose to open in a new tab or window. New tabs go next to the one it came from.
+    func open(_ url: URL, at place: OpenPlace, from origin: Tab) {
+        switch place {
+        case .newWindow:
+            app.openInNewWindow(url)
+        case .newTab(let inBackground):
+            let tab = makeTab()
+            tab.pendingURL = url
+            let index = tabs.firstIndex { $0.id == origin.id }.map { $0 + 1 } ?? tabs.count
+            tabs.insert(tab, at: min(index, tabs.count))
+            if !inBackground { selectedTabID = tab.id }
+            if isProtected { activateWaitingTabs() }
+        }
+    }
+
+    /// Words chosen from a page, searched with the user's engine in a new tab.
+    func search(_ words: String) {
+        guard let url = app.searchEngine?.url(for: words), let origin = selectedTab else { return }
+        open(url, at: .newTab(inBackground: false), from: origin)
+    }
+
     /// After the app's wipe: this window starts again with one empty tab. The capsules are already gone.
     func startOver() {
         closeFind()
@@ -853,4 +893,27 @@ enum SearchSetting {
     }
 
     static func save(_ engine: SearchEngine?) { UserDefaults.standard.set(engine?.rawValue ?? "off", forKey: key) }
+}
+
+/// macOS's own "screen locked" and "screen saver started" signals, asked for with immediate delivery.
+final class MacLockWatch: NSObject {
+    static let signals = ["com.apple.screenIsLocked", "com.apple.screensaver.didstart"]
+    private let onLock: @MainActor () -> Void
+
+    init(onLock: @escaping @MainActor () -> Void) {
+        self.onLock = onLock
+        super.init()
+        for name in Self.signals {
+            DistributedNotificationCenter.default().addObserver(
+                self, selector: #selector(macLocked(_:)), name: Notification.Name(name), object: nil, suspensionBehavior: .deliverImmediately
+            )
+        }
+    }
+
+    deinit { DistributedNotificationCenter.default().removeObserver(self) }
+
+    @objc private func macLocked(_ note: Notification) {
+        let onLock = onLock
+        DispatchQueue.main.async { MainActor.assumeIsolated { onLock() } }
+    }
 }

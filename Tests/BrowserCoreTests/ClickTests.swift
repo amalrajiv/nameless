@@ -128,15 +128,18 @@ struct ClickTests {
         #expect(page.tab.pendingExternalScheme?.scheme == "mailto")
     }
 
-    /// A link to a new window opens in this tab, as if the user had asked for it (and a download it
-    /// leads to counts as theirs). That relies on WebKit refusing new windows without a gesture.
+    /// A link to a new window opens in a new tab of Nameless's own, only after the user's own click (D-045).
+    /// That relies on WebKit refusing new windows without a gesture.
     @Test func aScriptCannotOpenANewWindowLink() async throws {
         let page = try await Page()
+        var opened: [URL] = []
+        page.tab.onOpen = { url, _ in opened.append(url) }
         try await page.script("next.click()")
-        try await page.wait(4000) { page.tab.committedURL?.lastPathComponent == "next.html" }
+        try await page.wait(4000) { !opened.isEmpty || page.tab.committedURL?.lastPathComponent == "next.html" }
+        #expect(opened.isEmpty)
         #expect(page.tab.committedURL?.lastPathComponent == "index.html")
         try await page.click(y: 125)
-        try await page.wait(4000) { page.tab.committedURL?.lastPathComponent == "next.html" }
-        #expect(page.tab.committedURL?.lastPathComponent == "next.html", "the user's own click does")
+        try await page.wait(4000) { !opened.isEmpty }
+        #expect(opened.map(\.lastPathComponent) == ["next.html"], "the user's own click does")
     }
 }

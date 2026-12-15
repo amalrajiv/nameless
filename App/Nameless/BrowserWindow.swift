@@ -160,6 +160,14 @@ struct BrowserWindow: View {
                     .transition(.move(edge: .leading))
             }
 
+            if let link = activeController?.hoveredLink, !model.isLocked {
+                LinkPreview(url: link)
+                    .padding(.leading, side + Look.margin)
+                    .padding(Look.margin)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                    .transition(.opacity)
+            }
+
             if let harnessBanner {
                 Text(harnessBanner)
                     .font(.system(size: 11, weight: .semibold)).lineLimit(1)
