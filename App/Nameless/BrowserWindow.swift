@@ -18,7 +18,13 @@ struct BrowserWindow: View {
     @State private var change: Task<Void, Never>?
 
     var body: some View {
-        GeometryReader { room in layout(room.size) }
+        Group {
+            if model.showsSetup, let setup = model.appTunnelSetup {
+                FirstRunSetup(model: model, setup: setup)
+            } else {
+                GeometryReader { room in layout(room.size) }
+            }
+        }
             .ignoresSafeArea()
             .background(WindowSetup(isTall: model.isSidebarShown))
             .background(Look.deepInk.ignoresSafeArea())

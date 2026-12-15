@@ -29,6 +29,18 @@ enum GuardianText {
         }
     }
 
+    /// The six checks, as setup lists them.
+    static func check(_ check: VPNCheck) -> String {
+        switch check {
+        case .configuration: return "The configuration is the one you chose"
+        case .connected: return "Connected to your Mullvad server"
+        case .handshake: return "The server answered moments ago"
+        case .exit: return "Mullvad sees you as one of its users"
+        case .ipv6: return "IPv6 cannot leave outside the tunnel"
+        case .noBypass: return "Nothing gets out without the tunnel"
+        }
+    }
+
     static func explanation(for state: GuardianState) -> String {
         switch state {
         case .unconfigured:

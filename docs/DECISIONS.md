@@ -178,3 +178,10 @@ UI-01 asks for the registrable domain to be plain in the address bar. Nameless w
 - Questions name the owner first: "secure-login.example (paypal.com.secure-login.example) wants to use your camera". Downloads too.
 - Names not on the list are treated as ending in their last label, as browsers do. IP addresses and bare suffixes are shown whole.
 - Loading the list takes about 50 ms once, started in the background at launch.
+
+## D-039 First-run setup and Settings
+The user chose from drawings (setup A, Settings C, 15 Dec 2026).
+- **Setup** shows when the in-app tunnel has no configuration, in three screens: what Nameless is; how to get the Mullvad file, with a file button and a drop area; then the six NET-02 checks as they run, read from the Guardian's state (`VPNCheck`), so a tick means that check passed. Start Browsing stays off until the gate opens. A failed check says so instead of spinning.
+- What the VPN covers is not asked in setup: Only Nameless is the default and Settings changes it. The whole-Mac mode keeps its steps on the blocked screen, because it needs a system extension approved in System Settings.
+- There is no link to mullvad.net: it would open in the default browser, outside the VPN. The step names the site.
+- **Settings** has tabs along the top (VPN, Protection, Privacy, About) in the dark look. Protection lists the sites changed for this session, each with a way back, and explains strict mode. Privacy lists what Nameless keeps on the Mac and what it never keeps. About names the main components and their licences, and the lists that are fetched rather than included.

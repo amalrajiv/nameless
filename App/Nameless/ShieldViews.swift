@@ -85,7 +85,7 @@ struct ShieldStatus: View {
             } else if trackers.isUpdating {
                 Text("Getting the lists for the first time\u{2026}")
             } else {
-                Text("Not working yet: the lists have not arrived.").foregroundStyle(.orange)
+                Text("Not working yet: the lists have not arrived.").foregroundStyle(Look.coral)
             }
             switch trackers.problem {
             case .notFetched?: Text("The last update could not be fetched. Nameless will try again.")
@@ -108,16 +108,12 @@ struct ShieldSettings: View {
                 ShieldStatus(trackers: trackers)
                 Button(trackers.isUpdating ? "Updating\u{2026}" : "Update Now") { model.updateTrackersNow() }
                     .disabled(trackers.isUpdating || !model.isProtected)
-                ForEach(FilterSource.all) { source in
-                    Text("\(source.name): by \(source.authors), \(source.licence)").textSelection(.enabled)
-                }
-                .font(.caption).foregroundStyle(.secondary)
                 Text("Fetched once a day through the VPN. The list's website sees the VPN's address and the time, and nothing about you or the sites you visit.")
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(.quaternary.opacity(0.4), in: .rect(cornerRadius: 10))
+            .background(Look.fill, in: .rect(cornerRadius: 12))
         }
     }
 }

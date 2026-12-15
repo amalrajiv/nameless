@@ -40,6 +40,8 @@ final class AppTunnelSetup {
     private(set) var wholeMacVPNIsOn = false
     private(set) var message: String?
     private(set) var busy = false
+    /// The keychain has been read, so `summary` says whether a configuration exists.
+    private(set) var hasLoaded = false
     @ObservationIgnored private var proxy: PrivateProxy?
     /// Keeps macOS from slowing the tunnel's timers while Nameless is in the background.
     @ObservationIgnored private var activity: (any NSObjectProtocol)?
@@ -59,12 +61,14 @@ final class AppTunnelSetup {
         do {
             proxy = try await tunnel.openProxy()
             summary = try storedConfiguration()?.summary
+            hasLoaded = true
             await connect()
         } catch is InAppTunnel.StartError {
             message = "Nameless could not open its private proxy, so nothing can be loaded. Quit and reopen Nameless."
         } catch {
             message = "The stored configuration could not be read. Choose it again."
         }
+        hasLoaded = true
         await refresh()
     }
 
@@ -164,9 +168,6 @@ struct ProtectionSetupView: View {
             ProtectionModeView(current: model.mode, wholeMacSetup: model.tunnelSetup)
             if let setup = model.appTunnelSetup { AppTunnelSetupView(setup: setup) }
             if let setup = model.tunnelSetup { TunnelSetupView(setup: setup) }
-            #if DEBUG
-            DiskTraceAuditView()
-            #endif
         }
     }
 }
@@ -194,7 +195,7 @@ struct ProtectionModeView: View {
             }
         }
         .padding(16)
-        .background(.quaternary.opacity(0.4), in: .rect(cornerRadius: 10))
+        .background(Look.fill, in: .rect(cornerRadius: 12))
     }
 
     static func explain(_ mode: ProtectionMode) -> String {
@@ -250,11 +251,11 @@ struct AppTunnelSetupView: View {
             }
 
             if let message = setup.message {
-                Text(message).foregroundStyle(.red).font(.callout).fixedSize(horizontal: false, vertical: true)
+                Text(message).foregroundStyle(Look.coral).font(.callout).fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(16)
-        .background(.quaternary.opacity(0.4), in: .rect(cornerRadius: 10))
+        .background(Look.fill, in: .rect(cornerRadius: 12))
         .fileImporter(isPresented: $choosingFile, allowedContentTypes: [.data, .plainText], allowsMultipleSelection: false) { result in
             if case .success(let urls) = result, let url = urls.first { Task { await setup.importFile(url) } }
         }

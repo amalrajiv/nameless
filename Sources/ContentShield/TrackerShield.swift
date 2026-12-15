@@ -292,4 +292,7 @@ public final class SiteExceptions {
     }
 
     public func clear() { sites = [] }
+
+    /// Ends the exception for one site, as `set(false, for:)` would for an address there.
+    public func remove(site: String) { sites.remove(site) }
 }

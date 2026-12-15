@@ -146,6 +146,6 @@ struct SearchSettings: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.quaternary.opacity(0.4), in: .rect(cornerRadius: 10))
+        .background(Look.fill, in: .rect(cornerRadius: 12))
     }
 }

@@ -27,15 +27,7 @@ struct NamelessApp: App {
 
         // Nameless → Settings… (⌘,): the VPN panel stays reachable while browsing.
         Settings {
-            ScrollView {
-                VStack(spacing: 20) {
-                    ProtectionSetupView(model: model)
-                    ShieldSettings(model: model)
-                    SearchSettings(model: model)
-                }
-                .padding(20)
-            }
-            .frame(width: 620, height: 640)
+            NamelessSettings(model: model)
         }
         .commands {
             BrowserCommands(model: model)

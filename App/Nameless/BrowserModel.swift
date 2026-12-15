@@ -97,6 +97,28 @@ final class BrowserModel {
     private var wasProtected = false
     var hasSetup: Bool { tunnelSetup != nil || appTunnelSetup != nil }
 
+    // MARK: First-run setup (D-039)
+
+    /// Setup is on screen: no configuration yet, or the user has not yet pressed Start Browsing after
+    /// adding one. Only for the in-app tunnel; the whole-Mac mode keeps its steps on the blocked screen.
+    var showsSetup: Bool {
+        if setupStep != nil { return true }
+        guard let setup = appTunnelSetup, setup.hasLoaded else { return false }
+        return setup.summary == nil
+    }
+    /// 0 what Nameless is, 1 the Mullvad file, 2 the checks. `nil` before setup starts and once it is done.
+    var setupStep: Int?
+
+    func finishSetup() { setupStep = nil }
+
+    /// Ends a session exception from Settings, and loads that site's open pages again so it applies.
+    func restore(_ site: String, strict: Bool) {
+        (strict ? relaxedSites : siteExceptions).remove(site: site)
+        for tab in tabs where SiteExceptions.site(of: tab.controller?.committedURL).map({ $0 == site || $0.hasSuffix("." + site) }) == true {
+            tab.controller?.reload()
+        }
+    }
+
     /// Room every page leaves for the sidebar.
     private var sideRoom: CGFloat = 0
     func leaveRoom(side: CGFloat) {
@@ -360,6 +382,8 @@ final class BrowserModel {
     /// addresses in tabs, through the normal address checks; they load once the tunnel is verified.
     /// Used by the disk-trace audit (docs/experiments/ISO-02.md), which cannot type into the app.
     private func openDebugAddresses() {
+        // `--env NAMELESS_DEBUG_SETUP=1`: setup from that step, even with a configuration (0 to 2).
+        if let step = ProcessInfo.processInfo.environment["NAMELESS_DEBUG_SETUP"].flatMap(Int.init) { setupStep = step }
         let list = ProcessInfo.processInfo.environment["NAMELESS_DEBUG_OPEN"] ?? ""
         for (index, address) in list.split(separator: " ").enumerated() {
             if index > 0 || selectedTab == nil { newTab() }

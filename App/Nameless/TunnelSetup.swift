@@ -164,7 +164,7 @@ struct TunnelSetupView: View {
             }
 
             if let message = setup.message {
-                Text(message).foregroundStyle(.red).font(.callout).fixedSize(horizontal: false, vertical: true)
+                Text(message).foregroundStyle(Look.coral).font(.callout).fixedSize(horizontal: false, vertical: true)
             }
 
             #if DEBUG
@@ -172,7 +172,7 @@ struct TunnelSetupView: View {
             #endif
         }
         .padding(16)
-        .background(.quaternary.opacity(0.4), in: .rect(cornerRadius: 10))
+        .background(Look.fill, in: .rect(cornerRadius: 12))
         .fileImporter(isPresented: $choosingFile, allowedContentTypes: [.data, .plainText], allowsMultipleSelection: false) { result in
             if case .success(let urls) = result, let url = urls.first { setup.importFile(url) }
         }
