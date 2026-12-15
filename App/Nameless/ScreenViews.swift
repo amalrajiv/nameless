@@ -164,7 +164,8 @@ struct GateBlockedView: View {
                 if model.isStopped && returnsByItself {
                     HStack(spacing: 12) {
                         Blanks(width: 20, height: 5, gap: 6, color: Look.coral)
-                        Text(GuardianText.badge(for: state)).font(.system(size: 13, weight: .medium))
+                        // The bar already says what state the VPN is in.
+                        Text("Waiting for the VPN").font(.system(size: 13, weight: .medium))
                         if model.hasSetup { SettingsLink { Text("VPN Settings") }.controlSize(.large) }
                     }
                     .padding(.top, 4)

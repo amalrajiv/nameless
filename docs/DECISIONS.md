@@ -154,7 +154,7 @@ Measured 15 Dec 2026 in the installed app (`NAMELESS_DEBUG_WHEEL`, `DebugInput`)
 
 ## D-036 A hidden sidebar slides out on hover
 The user asked for this, as in Arc and Dia. With the sidebar hidden, pointing at the window's left edge or at the sidebar button brings it out over the page, which does not move; it goes when the pointer leaves it. Its button keeps it open. Whether it is hidden is stored, nothing else.
-Unlike Arc and Dia, a thin strip stays at the top with the site and the VPN's state (UI-01): without it, a page could draw its own address bar and nothing on screen would contradict it.
+Unlike Arc and Dia, a thin strip stays at the top, and shows the site and the VPN's state whenever the bar is folded away (UI-01). While the bar is out it says them, so the strip does not repeat them; nor does the sidebar sliding out: without it, a page could draw its own address bar and nothing on screen would contradict it.
 A page still sees the pointer at the edge, where it is over the page, and not over the sidebar.
 
 ## D-037 Strict mode can be switched off per site; WebRTC never comes back

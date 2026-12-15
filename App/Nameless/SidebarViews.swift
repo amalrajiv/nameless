@@ -23,7 +23,8 @@ struct Sidebar: View {
             }
             .frame(height: Look.firstRow)
 
-            if model.isBarFolded {
+            // Not when it slides out from hiding: the strip above already shows the address.
+            if model.isBarFolded && !isPeeking {
                 AddressCard(model: model, isFakeTunnel: isFakeTunnel)
                     .padding(.top, 4)
                     .transition(.opacity.combined(with: .move(edge: .top)))

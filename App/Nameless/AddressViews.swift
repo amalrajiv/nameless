@@ -35,8 +35,9 @@ struct FloatingBar: View {
     }
 }
 
-/// Replaces the sidebar when it is tucked away. It takes its own space, so it never covers the page,
-/// and it always names the site and the VPN's state (UI-01).
+/// Replaces the sidebar when it is tucked away. It takes its own space, so it never covers the page.
+/// While the bar is folded away it names the site and the VPN's state (UI-01); while the bar is out, the
+/// bar does, and saying it twice would only be noise.
 struct Strip: View {
     let model: BrowserModel
     let isFakeTunnel: Bool
@@ -45,7 +46,22 @@ struct Strip: View {
         HStack(spacing: 14) {
             Button { model.isSidebarShown = true } label: { Image(systemName: "sidebar.left") }
                 .buttonStyle(.panel).help("Show Sidebar").accessibilityLabel("Show Sidebar")
+            if model.isBarFolded { HStack(spacing: 0) { NavigationButtons(controller: model.activeController) } }
             Spacer(minLength: 0)
+            if model.isBarFolded { address }
+            Spacer(minLength: 0)
+        }
+        .padding(.leading, 78) // the window's own buttons
+        .padding(.trailing, model.isBarFolded ? 182 : 106)
+        .frame(height: Look.stripHeight)
+        .frame(maxWidth: .infinity)
+        .foregroundStyle(Look.text)
+        .background { (model.isStopped ? Look.stopped : Look.ink).contentShape(.rect).gesture(WindowDragGesture()) }
+        .environment(\.colorScheme, .dark)
+    }
+
+    private var address: some View {
+        HStack(spacing: 14) {
             Button { model.focusAddressBar() } label: {
                 HStack(spacing: 6) {
                     SecurityIcon(display: model.activeController?.originDisplay).font(.system(size: 10, weight: .semibold))
@@ -59,15 +75,8 @@ struct Strip: View {
             .buttonStyle(.plain)
             .help("Change the address")
             GuardianBadge(state: model.guardianState, isFakeTunnel: isFakeTunnel)
-            Spacer(minLength: 0)
         }
-        .padding(.leading, 78) // the window's own buttons
-        .padding(.trailing, 106)
-        .frame(height: Look.stripHeight)
-        .frame(maxWidth: .infinity)
-        .foregroundStyle(Look.text)
-        .background { (model.isStopped ? Look.stopped : Look.ink).contentShape(.rect).gesture(WindowDragGesture()) }
-        .environment(\.colorScheme, .dark)
+        .transition(.opacity)
     }
 }
 

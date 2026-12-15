@@ -40,13 +40,15 @@ struct ShieldPanel: View {
                     }
                 }
                 .toggleStyle(.switch)
-                if let trackers = model.trackers, trackers.isReady {
+                let blocks = model.trackers?.isReady == true
+                if blocks {
                     Toggle(isOn: Binding(get: { !model.siteExceptions.contains(controller.committedURL) }, set: { controller.setBlocking($0) })) {
                         Text("Block ads and trackers")
                     }
                     .toggleStyle(.switch)
                 }
-                Text("Both come back on with a new session or when you quit.").font(.callout).foregroundStyle(.secondary)
+                Text(blocks ? "Both come back on with a new session or when you quit." : "It comes back on with a new session or when you quit.")
+                    .font(.callout).foregroundStyle(.secondary)
                 Divider()
             }
             if let trackers = model.trackers { ShieldStatus(trackers: trackers) }
