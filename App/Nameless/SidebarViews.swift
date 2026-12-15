@@ -23,6 +23,9 @@ struct Sidebar: View {
                 HideNamesButton(model: model)
             }
             .frame(height: Look.firstRow)
+            // The rest starts below the title bar. Anything of ours in the title bar's area below this row, such as
+            // the address once the bar had folded, stopped the row's buttons taking clicks (found 15 Dec 2026).
+            if !isPeeking { Color.clear.frame(height: max(0, model.titleBarHeight - Look.margin - Look.firstRow)) }
 
             // Not when it slides out from hiding: the strip above already shows the address.
             if model.isBarFolded && !isPeeking {

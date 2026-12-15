@@ -128,6 +128,12 @@ struct NamelessHarnessApp: App {
                 }
                 // `--env NAMELESS_HARNESS_POINTER="700,400 100,300,click"`: the pointer moves there in the window, from
                 // the top left, and clicks. `design.html` shows the last place a page was told about.
+                var clicks: [String] = []
+                // `--env NAMELESS_HARNESS_ORIGIN=x,y`: where the window goes, in screen points, before any clicks.
+                if let origin = ProcessInfo.processInfo.environment["NAMELESS_HARNESS_ORIGIN"]?.split(separator: ",").compactMap({ Double($0) }), origin.count == 2 {
+                    try? await Task.sleep(for: .seconds(1))
+                    NSApp.windows.first(where: \.isVisible)?.setFrameOrigin(NSPoint(x: origin[0], y: origin[1]))
+                }
                 for place in ProcessInfo.processInfo.environment["NAMELESS_HARNESS_POINTER"]?.split(separator: " ") ?? [] {
                     try? await Task.sleep(for: .seconds(1))
                     let parts = place.split(separator: ",").compactMap { Double($0) }
@@ -137,12 +143,18 @@ struct NamelessHarnessApp: App {
                         NSApp.postEvent(event, atStart: false)
                         try? await Task.sleep(for: .milliseconds(30))
                     }
-                    if place.hasSuffix(",click") {
-                        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-                            if let event = NSEvent.mouseEvent(with: type, location: NSPoint(x: parts[0], y: window.frame.height - parts[1]), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1) { NSApp.postEvent(event, atStart: false) }
+                    // `,wiggle`: the pointer moves 2 points while the button is down, as a click on a trackpad often does.
+                    if place.hasSuffix(",click") || place.hasSuffix(",wiggle") {
+                        let wiggles = place.hasSuffix(",wiggle")
+                        let steps: [(NSEvent.EventType, Double)] = wiggles ? [(.leftMouseDown, 0), (.leftMouseDragged, 1), (.leftMouseDragged, 2), (.leftMouseUp, 2)] : [(.leftMouseDown, 0), (.leftMouseUp, 0)]
+                        for (type, shift) in steps {
+                            if let event = NSEvent.mouseEvent(with: type, location: NSPoint(x: parts[0] + shift, y: window.frame.height - parts[1]), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1) { NSApp.postEvent(event, atStart: false) }
                         }
                         try? await Task.sleep(for: .seconds(1))
-                        model.addressFeedback = "clicked at \(place): \(model.activeController?.committedURL?.lastPathComponent ?? "no page"), folded \(model.isBarFolded), sidebar \(model.isSidebarShown), names hidden \(model.hidesNames), tabs \(model.tabs.count), window \(window.frame.origin)"
+                        let frame = window.contentView?.superview
+                        let hit = frame?.hitTest(frame?.convert(NSPoint(x: parts[0], y: window.frame.height - parts[1]), from: nil) ?? .zero)
+                        clicks.append("\(place) drags window \(hit?.mouseDownCanMoveWindow == true): sidebar \(model.isSidebarShown) names hidden \(model.hidesNames) folded \(model.isBarFolded) window \(Int(window.frame.minX)),\(Int(window.frame.minY))")
+                        model.addressFeedback = clicks.joined(separator: " | ")
                         continue
                     }
                     let said = try? await model.activeController?.webView.evaluateJavaScript("document.getElementById('where').textContent")

@@ -537,6 +537,10 @@ final class BrowserModel {
     /// An empty tab: the address goes in the middle of the window, not in the bar.
     var isOnStartPage: Bool { activeController.map { $0.committedURL == nil && $0.failure == nil } ?? false }
 
+    /// How tall the window's title bar is. Only the sidebar's first row may sit in it: in the title bar's area
+    /// macOS treats clicks differently, and text there below that row stopped the row's buttons working.
+    var titleBarHeight: CGFloat = 0
+
     /// Something worth protecting is open in this window.
     var hasSession: Bool {
         tabs.count > 1 || tabs.contains { $0.controller?.webView.url != nil || $0.controller?.isLoading == true || $0.pendingURL != nil }

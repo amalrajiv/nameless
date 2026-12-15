@@ -59,18 +59,22 @@ struct WindowSetup: NSViewRepresentable {
     /// The window became the one the user is in, and when it closes.
     var becameFront: () -> Void = {}
     var closed: () -> Void = {}
+    /// How tall the title bar is, from the window's top.
+    var titleBar: (CGFloat) -> Void = { _ in }
 
     func makeNSView(context: Context) -> SetupView { SetupView() }
     func updateNSView(_ view: SetupView, context: Context) {
         view.isTall = isTall
         view.becameFront = becameFront
         view.closed = closed
+        view.titleBar = titleBar
     }
 
     final class SetupView: NSView {
         var isTall = true { didSet { if isTall != oldValue { apply() } } }
         var becameFront: () -> Void = {}
         var closed: () -> Void = {}
+        var titleBar: (CGFloat) -> Void = { _ in }
         private var observers: [NSObjectProtocol] = []
 
         override func viewDidMoveToWindow() {
@@ -110,6 +114,8 @@ struct WindowSetup: NSViewRepresentable {
             } else if !wantsToolbar {
                 window.toolbar = nil
             }
+            let height = window.frame.height - window.contentLayoutRect.maxY
+            DispatchQueue.main.async { [titleBar] in titleBar(height) }
         }
     }
 }

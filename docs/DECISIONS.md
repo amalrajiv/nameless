@@ -152,6 +152,8 @@ The user chose the design (mockup 10C, 15 Dec 2026) over nine others, and over r
 
 Measured 15 Dec 2026 in the installed app (`NAMELESS_DEBUG_WHEEL`, `DebugInput`): 90 folds on Wikipedia, GitHub, BBC and Apple, every frame recorded, and the text moved by itself in none; folding sometimes costs one frame of 35 to 70 ms. GitHub keeps its scroll position when it swaps pages, so a folder can open with its top out of view; Chromium does the same.
 
+- **Found 15 Dec 2026:** with the sidebar out, the title bar is 66 points tall (the empty toolbar that lines the window's buttons up with the sidebar's first row). Text and icons of ours inside that area below the first row, such as the address once the bar had folded, stopped the first row's buttons taking clicks: Hide Sidebar and Hide did nothing. Measured with clicks sent through the window's normal path; a plain block in the same place did not do it. The sidebar's content now starts below the title bar, measured from the window.
+
 ## D-036 A hidden sidebar slides out on hover
 The user asked for this, as in Arc and Dia. With the sidebar hidden, pointing at the window's left edge or at the sidebar button brings it out over the page, which does not move; it goes when the pointer leaves it. Its button keeps it open. Whether it is hidden is stored, nothing else.
 Unlike Arc and Dia, a thin strip stays at the top, and shows the site and the VPN's state whenever the bar is folded away (UI-01). While the bar is out it says them, so the strip does not repeat them; nor does the sidebar sliding out: without it, a page could draw its own address bar and nothing on screen would contradict it.

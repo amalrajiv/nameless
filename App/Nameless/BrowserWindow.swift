@@ -30,7 +30,10 @@ struct BrowserWindow: View {
             }
         }
             .ignoresSafeArea()
-            .background(WindowSetup(isTall: model.isSidebarShown, becameFront: { [model] in model.app.frontWindow = model }, closed: { [model] in model.app.unregister(model) }))
+            .background(WindowSetup(
+                isTall: model.isSidebarShown, becameFront: { [model] in model.app.frontWindow = model }, closed: { [model] in model.app.unregister(model) },
+                titleBar: { [model] in if model.titleBarHeight != $0 { model.titleBarHeight = $0 } }
+            ))
             .background(Look.deepInk.ignoresSafeArea())
         // ⌘= zooms in too: "+" needs Shift on most keyboards.
         .background {
