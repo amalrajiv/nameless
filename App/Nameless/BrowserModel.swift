@@ -137,7 +137,10 @@ final class BrowserModel {
         guard locksWhenMacLocks, hasSession, !isLocked else { return }
         isLocked = true
         lockProblem = nil
-        for tab in tabs { tab.controller?.webView.pauseAllMediaPlayback() }
+        for tab in tabs {
+            tab.controller?.leaveFullScreen()
+            tab.controller?.webView.pauseAllMediaPlayback()
+        }
     }
 
     func unlock() async {
@@ -153,6 +156,10 @@ final class BrowserModel {
     }
 
     private func checkIdle() async {
+        #if DEBUG
+        // `--env NAMELESS_DEBUG_NO_IDLE_WIPE=1`: tests that run while nobody is at the Mac.
+        if ProcessInfo.processInfo.environment["NAMELESS_DEBUG_NO_IDLE_WIPE"] != nil { return }
+        #endif
         let away = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
         if away < 60 { wipedThisAbsence = false }
         guard IdleWipe.isDue(secondsAway: away, minutes: wipeAfterMinutes, hasSession: hasSession, isPlayingMedia: false, wipedThisAbsence: wipedThisAbsence) else { return }

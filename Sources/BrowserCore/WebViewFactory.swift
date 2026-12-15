@@ -37,7 +37,11 @@ public enum WebViewFactory {
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
         // APP-03: no Safe Browsing lookups (an ancillary network request).
         configuration.preferences.isFraudulentWebsiteWarningEnabled = false
-        configuration.preferences.isElementFullscreenEnabled = false
+        // Full screen hides Nameless's own address and VPN state, so a page could draw fake ones. WebKit
+        // allows it only from the user's own click (measured 15 Dec 2026: on load, later, by a scripted or a
+        // dispatched click it is refused, in Lockdown and relaxed), and the shell names the real site as it
+        // begins (D-043).
+        configuration.preferences.isElementFullscreenEnabled = true
 
         configuration.mediaTypesRequiringUserActionForPlayback = .all
         configuration.allowsAirPlayForMediaPlayback = false

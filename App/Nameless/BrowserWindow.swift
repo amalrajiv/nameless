@@ -177,6 +177,14 @@ struct BrowserWindow: View {
         .onChange(of: model.isSidebarShown) { _, _ in isPeeking = false }
         .animation(.easeOut(duration: 0.2), value: model.isStopped)
         .onChange(of: side, initial: true) { _, side in model.leaveRoom(side: side) }
+        // D-043: name the real site the moment a page takes the whole screen.
+        .onChange(of: activeController?.isFullScreen == true) { _, isFull in
+            if isFull, let controller = activeController {
+                FullScreenBanner.show(for: controller.originDisplay, on: controller.webView.window?.screen ?? NSScreen.main)
+            } else {
+                FullScreenBanner.hide()
+            }
+        }
     }
 
     private static let peek = SidebarPeek(reach: Look.sidebarWidth + 2 * Look.margin, button: CGRect(x: 76, y: 0, width: 32, height: Look.stripHeight))

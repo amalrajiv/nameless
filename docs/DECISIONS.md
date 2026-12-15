@@ -205,3 +205,12 @@ CS-07 and part of CS-06.
 - **JavaScript off per site,** for the session, from the site panel; Settings lists such sites with a way back. With it off, neither the page's scripts nor `javascript:` links run.
 - **Not built:** blocking other companies' scripts and frames per site. It needs the site names in a compiled rule list, which WebKit keeps on disk, against ISO-02.
 - Checked 15 Dec 2026 through the VPN: httpbin.org received `?keep=1` from `?keep=1&utm_source=…&fbclid=…&gclid=…`, with `Sec-Gpc: 1`, no DNT and Safari's name.
+
+## D-043 Full screen, only from the user's click, with the site named
+Until now element full screen was off: a full-screen page hides Nameless's own address and VPN state and can draw fake ones (spec §2.6 allows "off or gesture-gated"). The user chose gesture-gated.
+- **Only the user's click.** Measured 15 Dec 2026, in Lockdown and relaxed: a page's request on load, later, from a scripted `click()` and from a dispatched click event were all refused; a real click entered. Lockdown does not block full screen.
+- **The real site is named as it starts.** A separate window above the full-screen page, which the page cannot cover, shows the site with its owner's part set apart (D-038) and "Press Esc to exit", for 4 seconds. macOS handles Esc, so a page cannot keep it.
+- **It ends** when Nameless locks (D-041) and when the VPN drops (suspending a tab closes media presentations).
+- Left, as in other browsers: once the banner fades, a page can draw what it likes.
+- Checked 15 Dec 2026 on w3schools.com's video: the click entered full screen, the banner named www.w3schools.com, Esc left.
+- Seen while testing, strict mode only: WebM video (Wikimedia Commons) reports no compatible source, and opening an `.mp4` file as the page itself fails to load. MP4 inside a page plays. Relaxing the site is the way round.

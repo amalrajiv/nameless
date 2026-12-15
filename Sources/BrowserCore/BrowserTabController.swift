@@ -51,6 +51,8 @@ public final class BrowserTabController: NSObject {
     public private(set) var zoom: Double = 1
     /// The address bar is out of the page's way. The shell then shows the address elsewhere.
     public private(set) var isBarFolded = false
+    /// A page has taken the whole screen (D-043).
+    public private(set) var isFullScreen = false
     /// The page's background, for the space beside it.
     public private(set) var pageColor = NSColor.white
 
@@ -456,6 +458,9 @@ public final class BrowserTabController: NSObject {
         downloads.cancelAll(of: capsule.id, why: "Cancelled: the VPN tunnel closed. Start it again from the page.")
     }
 
+    /// Back from full screen, and any picture in picture.
+    public func leaveFullScreen() { webView.closeAllMediaPresentations {} }
+
     /// Resumes after the capsule has been re-activated with a fresh pass.
     public func resumeIfAllowed() -> Bool {
         guard capsule.mayLoadContent else { return false }
@@ -566,6 +571,9 @@ public final class BrowserTabController: NSObject {
     private func observeWebView() {
         observations.append(webView.observe(\.underPageBackgroundColor, options: [.initial, .new]) { [weak self] webView, _ in
             MainActor.assumeIsolated { self?.pageColor = webView.underPageBackgroundColor }
+        })
+        observations.append(webView.observe(\.fullscreenState, options: [.initial, .new]) { [weak self] webView, _ in
+            MainActor.assumeIsolated { self?.isFullScreen = webView.fullscreenState == .enteringFullscreen || webView.fullscreenState == .inFullscreen }
         })
         // KVO fires on the main thread for WKWebView properties.
         func watch<Value>(_ keyPath: KeyPath<WKWebView, Value>, _ apply: @escaping @MainActor (BrowserTabController, WKWebView) -> Void) {

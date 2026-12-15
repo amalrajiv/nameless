@@ -232,6 +232,7 @@ struct WebViewFactoryTests {
         #expect(config.defaultWebpagePreferences.preferredHTTPSNavigationPolicy == .errorOnFailure)
         #expect(config.preferences.javaScriptCanOpenWindowsAutomatically == false)
         #expect(config.preferences.isFraudulentWebsiteWarningEnabled == false)
+        #expect(config.preferences.isElementFullscreenEnabled, "only after the user's click, which WebKit enforces (D-043)")
         #expect(config.upgradeKnownHostsToHTTPS)
         #expect(config.allowsAirPlayForMediaPlayback == false)
         #expect(webView.allowsLinkPreview == false)
