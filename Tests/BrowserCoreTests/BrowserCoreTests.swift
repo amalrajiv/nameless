@@ -225,7 +225,10 @@ struct WebViewFactoryTests {
 
         #expect(config.websiteDataStore.isPersistent == false)
         #expect(config.websiteDataStore === capsule.dataStore)
-        #expect(config.defaultWebpagePreferences.securityRestrictionMode == .lockdown)
+        // Lockdown comes with each navigation (`RelaxedSiteTests.strictIsTheDefault`); a Lockdown default would
+        // make relaxing a site impossible.
+        #expect(config.defaultWebpagePreferences.securityRestrictionMode == .maximizeCompatibility)
+        #expect(config.userContentController.userScripts.contains { $0.source == WebViewFactory.noPeerConnections && !$0.isForMainFrameOnly && $0.injectionTime == .atDocumentStart })
         #expect(config.defaultWebpagePreferences.preferredHTTPSNavigationPolicy == .errorOnFailure)
         #expect(config.preferences.javaScriptCanOpenWindowsAutomatically == false)
         #expect(config.preferences.isFraudulentWebsiteWarningEnabled == false)
@@ -234,6 +237,10 @@ struct WebViewFactoryTests {
         #expect(webView.allowsLinkPreview == false)
         #expect(webView.isInspectable == false)
         #expect(webView.customUserAgent == nil || webView.customUserAgent == "")
+        // The same name as Safari on this Mac: "… (KHTML, like Gecko) Version/27.2 Safari/605.1.15".
+        let name = try #require(try await webView.evaluateJavaScript("navigator.userAgent") as? String)
+        #expect(name.hasSuffix(") " + WebViewFactory.safariName))
+        #expect(name.hasPrefix("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)"))
     }
 
     @Test func tabStopsLoadingWhenGateCloses() async throws {

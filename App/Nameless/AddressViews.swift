@@ -52,6 +52,7 @@ struct Strip: View {
                     Text(model.activeController?.originDisplay?.summary ?? "Search or enter address")
                         .font(.system(size: 12, weight: .semibold)).lineLimit(1).truncationMode(.head)
                     InternationalBadge(display: model.activeController?.originDisplay)
+                    RelaxedBadge(controller: model.activeController)
                 }
                 .contentShape(.rect)
             }
@@ -104,7 +105,7 @@ struct AddressBar: View {
                     }
                 }
                 InternationalBadge(display: controller?.originDisplay)
-                if !isEditing { BookmarkStar(model: model) }
+                if !isEditing { RelaxedBadge(controller: controller); BookmarkStar(model: model) }
             }
         }
         .font(.system(size: 13.5, weight: .medium))

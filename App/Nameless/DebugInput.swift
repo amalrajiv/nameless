@@ -3,6 +3,7 @@ import AppKit
 import SwiftUI
 import WebKit
 import BrowserCore
+import ContentShield
 
 /// DEBUG only: wheel turns over the page, as AppKit delivers them, for tests that must not take the user's mouse.
 /// `open -a Nameless --env NAMELESS_DEBUG_WHEEL="20x30 -20x10"`: 30 turns of 20 points down, then 10 up.
@@ -83,6 +84,36 @@ enum DebugInput {
             if times > 0 { model.closeSelectedTab() }
         }
         model.addressFeedback = "loads (shown/finished s): " + results.joined(separator: " ")
+    }
+
+    /// `--env NAMELESS_DEBUG_SURVEY="https://a https://b"`: each site strict, then relaxed (D-037). Says how
+    /// much text showed, whether the page said the browser is not supported, and what it was missing.
+    static func survey(_ list: String, in model: BrowserModel) async {
+        let look = """
+            (() => {
+              const text = document.body ? document.body.innerText : '';
+              const refusal = /(not|isn.t|is no longer) supported|unsupported browser|(update|upgrade|switch) (your|to a) (modern |newer |supported )?browser|browser (is )?(not|isn.t) (supported|compatible)/i.exec(text);
+              return [text.length, refusal ? refusal[0].slice(0, 40) : '', document.querySelectorAll('canvas').length, document.querySelectorAll('video').length].join('|');
+            })()
+            """
+        var lines = [String]()
+        for address in list.split(separator: " ") {
+            guard let url = URL(string: String(address)) else { continue }
+            model.newTab()
+            model.submitAddress(url.absoluteString)
+            var row = SiteExceptions.site(of: url) ?? "?"
+            for relaxed in [false, true] {
+                if relaxed { model.activeController?.setStrict(false) }
+                let began = ContinuousClock.now
+                try? await Task.sleep(for: .seconds(2))
+                while model.activeController?.isLoading == true, ContinuousClock.now - began < .seconds(30) { try? await Task.sleep(for: .milliseconds(200)) }
+                try? await Task.sleep(for: .seconds(5))
+                let seen = (try? await model.activeController?.webView.evaluateJavaScript(look, in: nil, contentWorld: .defaultClient)) as? String
+                row += (relaxed ? " RELAXED " : " strict ") + (model.activeController?.failure.map { "failed \($0)" } ?? seen ?? "?")
+            }
+            lines.append(row)
+        }
+        model.addressFeedback = "survey (text|refusal|canvases|videos): " + lines.joined(separator: " ;; ")
     }
 }
 #endif

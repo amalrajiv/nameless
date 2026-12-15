@@ -2,47 +2,74 @@ import SwiftUI
 import BrowserCore
 import ContentShield
 
-/// Ad and tracker blocking for the page that is showing. WebKit does not tell what it blocked, so
-/// there is no number here.
+/// This site's protections: ad and tracker blocking, and strict mode. WebKit does not tell what it
+/// blocked, so there is no number here.
 struct ShieldButton: View {
     let model: BrowserModel
     @State private var isOpen = false
 
     var body: some View {
-        if let trackers = model.trackers {
-            let isOff = model.siteExceptions.contains(model.activeController?.committedURL)
+        let controller = model.activeController
+        if model.trackers != nil || SiteExceptions.site(of: controller?.committedURL) != nil {
+            let isWeaker = !(model.trackers?.isReady ?? true) || model.siteExceptions.contains(controller?.committedURL) || controller?.isRelaxed == true
             Button { isOpen.toggle() } label: {
-                Image(systemName: !trackers.isReady || isOff ? "shield.slash" : "shield.lefthalf.filled")
-                    .foregroundStyle(!trackers.isReady || isOff ? Look.coral : Look.text)
+                Image(systemName: isWeaker ? "shield.slash" : "shield.lefthalf.filled").foregroundStyle(isWeaker ? Look.coral : Look.text)
             }
             .buttonStyle(.panel)
-            .help("Ad and tracker blocking")
-            .accessibilityLabel(isOff ? "Ad and tracker blocking, off for this site" : trackers.isReady ? "Ad and tracker blocking, on" : "Ad and tracker blocking, not ready")
-            .popover(isPresented: $isOpen, arrowEdge: .bottom) { ShieldPanel(model: model, trackers: trackers).preferredColorScheme(.dark) }
+            .help("This site's protections")
+            .accessibilityLabel(isWeaker ? "This site's protections, some off" : "This site's protections, all on")
+            .popover(isPresented: $isOpen, arrowEdge: .bottom) { ShieldPanel(model: model).preferredColorScheme(.dark) }
         }
     }
 }
 
 struct ShieldPanel: View {
     let model: BrowserModel
-    let trackers: TrackerShield
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Ad and tracker blocking").font(.headline)
-            if let controller = model.activeController, let site = SiteExceptions.site(of: controller.committedURL), trackers.isReady {
-                Toggle(isOn: Binding(
-                    get: { !model.siteExceptions.contains(controller.committedURL) },
-                    set: { controller.setBlocking($0) }
-                )) { Text("Block on \(site)").lineLimit(1).truncationMode(.head) }
+        VStack(alignment: .leading, spacing: 12) {
+            if let controller = model.activeController, let site = SiteExceptions.site(of: controller.committedURL) {
+                Text(site).font(.headline).lineLimit(1).truncationMode(.head)
+                Toggle(isOn: Binding(get: { !controller.isRelaxed }, set: { controller.setStrict($0) })) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Strict mode")
+                        Text(controller.isRelaxed
+                             ? "Off. Storage, maps, 3D, audio and file previews work, with slower JavaScript. Video calls stay off, so your IP cannot leak."
+                             : "Turns off features attacks often use. If this site does not work, switch it off for this site.")
+                            .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .toggleStyle(.switch)
+                if let trackers = model.trackers, trackers.isReady {
+                    Toggle(isOn: Binding(get: { !model.siteExceptions.contains(controller.committedURL) }, set: { controller.setBlocking($0) })) {
+                        Text("Block ads and trackers")
+                    }
                     .toggleStyle(.switch)
-                Text("Switch it off if this site does not work, then try again. It comes back on with a new session or when you quit.")
-                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+                Text("Both come back on with a new session or when you quit.").font(.callout).foregroundStyle(.secondary)
+                Divider()
             }
-            ShieldStatus(trackers: trackers)
+            if let trackers = model.trackers { ShieldStatus(trackers: trackers) }
         }
         .padding(16)
-        .frame(width: 320, alignment: .leading)
+        .frame(width: 330, alignment: .leading)
+    }
+}
+
+/// Beside the address while the site is out of strict mode, so that is never forgotten.
+struct RelaxedBadge: View {
+    let controller: BrowserTabController?
+
+    var body: some View {
+        if controller?.isRelaxed == true {
+            Text("Relaxed")
+                .font(.caption2.weight(.bold))
+                .foregroundStyle(Look.onYellow)
+                .padding(.horizontal, 5).padding(.vertical, 1)
+                .background(Look.coral, in: .capsule)
+                .fixedSize()
+                .help("Strict mode is off for this site until New Session or quit.")
+        }
     }
 }
 

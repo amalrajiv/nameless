@@ -77,6 +77,8 @@ public final class BrowserTabController: NSObject {
     @ObservationIgnored private var dialogsSilenced = false
     @ObservationIgnored private var dialogSite: SecurityOriginKey?
     @ObservationIgnored private let exceptions: SiteExceptions
+    /// Sites the user moved out of Lockdown, for this session (ISO-03).
+    @ObservationIgnored private let relaxedSites: SiteExceptions
     @ObservationIgnored private var trackerLists: [WKContentRuleList] = []
     @ObservationIgnored private var blocksTrackers = true
     @ObservationIgnored private let downloads: DownloadCenter
@@ -100,10 +102,12 @@ public final class BrowserTabController: NSObject {
         downloads: DownloadCenter? = nil,
         trackerLists: [WKContentRuleList] = [],
         exceptions: SiteExceptions? = nil,
+        relaxedSites: SiteExceptions? = nil,
         prepareStore: ((WKWebsiteDataStore) throws -> Void)? = nil
     ) throws {
         self.downloads = downloads ?? DownloadCenter()
         self.exceptions = exceptions ?? SiteExceptions()
+        self.relaxedSites = relaxedSites ?? SiteExceptions()
         self.capsule = capsule
         self.latch = latch
         self.scope = scope
@@ -234,6 +238,17 @@ public final class BrowserTabController: NSObject {
         exceptions.set(!on, for: url)
         reload()
     }
+
+    /// Strict mode for the site that is showing: Lockdown, or WebKit's compatible mode, until New Session or
+    /// quit. Loads the page again, since the mode is chosen as a page loads.
+    public func setStrict(_ on: Bool) {
+        guard let url = committedURL else { return }
+        relaxedSites.set(!on, for: url)
+        reload()
+    }
+
+    /// The page that is showing runs in WebKit's compatible mode instead of Lockdown.
+    public var isRelaxed: Bool { relaxedSites.contains(committedURL) }
 
     /// Before each page: are the lists in force for it?
     private func applyExceptions(for url: URL) {
@@ -690,8 +705,9 @@ extension BrowserTabController: WKNavigationDelegate {
                 trustFailureSeen = false
                 applyExceptions(for: url)
             }
-            // Re-assert the hardened engine for every navigation (ISO-03, TLS-01).
-            preferences.securityRestrictionMode = .lockdown
+            // Re-assert the hardened engine for every navigation (ISO-03, TLS-01). A site the user relaxed
+            // gets WebKit's compatible mode: never unrestricted, and never with JIT.
+            preferences.securityRestrictionMode = isMainFrame && relaxedSites.contains(url) ? .maximizeCompatibility : .lockdown
             preferences.preferredHTTPSNavigationPolicy = Self.httpsPolicy(for: url)
             return (.allow, preferences)
         case .block(let reason):

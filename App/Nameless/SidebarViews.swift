@@ -222,6 +222,7 @@ struct AddressCard: View {
                         SecurityIcon(display: controller?.originDisplay).font(.system(size: 11, weight: .semibold))
                         CommittedOrigin(display: controller?.originDisplay).font(.system(size: 13, weight: .semibold))
                         InternationalBadge(display: controller?.originDisplay)
+                        RelaxedBadge(controller: controller)
                     }
                     .contentShape(.rect)
                 }

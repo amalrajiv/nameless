@@ -112,7 +112,7 @@ The user chose DuckDuckGo; Brave Search, Startpage, Mojeek and "off" are in Sett
 - **Find** uses WebKit's own search. What is typed is not shown to the page, but a page could notice that its selection changed.
 - **Zoom** is per tab and not saved. A page can tell that it is zoomed.
 
-Lockdown mode also removes `FileReader` (checked 15 Dec 2026: present in the other modes). Sites that use it for previews or drag-and-drop uploads say the browser is not supported; a plain "Choose File" button works. For a later per-site exception: setting the mode back to `.none` on a configuration that started in `.lockdown` did not bring `FileReader` back, so such a tab needs a configuration of its own.
+Lockdown mode also removes `FileReader` (checked 15 Dec 2026: present in the other modes). Sites that use it for previews or drag-and-drop uploads say the browser is not supported; a plain "Choose File" button works. Switching strict mode off for the site brings it back (D-037; the earlier failure came from a Lockdown default).
 
 ## D-031 Bookmarks are the only thing Nameless saves about sites
 The user chose: one encrypted file (AES-256-GCM) in Nameless's container, with the key in the data-protection keychain, readable only while this Mac is unlocked, never synced. The file grows in 4 KB steps, so its size does not show how many bookmarks there are. Nothing is written before the first bookmark. A file that cannot be read (locked keychain, missing key, damage) is never overwritten: adding is refused until the user tries again or starts over. Bookmarks do not survive a move to another Mac, because the key does not. New Session does not delete them. Lists always show the address under the title, since a title can claim to be any site.
@@ -156,3 +156,17 @@ Measured 15 Dec 2026 in the installed app (`NAMELESS_DEBUG_WHEEL`, `DebugInput`)
 The user asked for this, as in Arc and Dia. With the sidebar hidden, pointing at the window's left edge or at the sidebar button brings it out over the page, which does not move; it goes when the pointer leaves it. Its button keeps it open. Whether it is hidden is stored, nothing else.
 Unlike Arc and Dia, a thin strip stays at the top with the site and the VPN's state (UI-01): without it, a page could draw its own address bar and nothing on screen would contradict it.
 A page still sees the pointer at the edge, where it is over the page, and not over the sidebar.
+
+## D-037 Strict mode can be switched off per site; WebRTC never comes back
+Measured 15 Dec 2026 (macOS 27.2.1), feature by feature, in each restriction mode:
+- **Lockdown removes** WebAssembly, WebGL and WebGPU, WebRTC, WebTransport, service workers, `FileReader`, IndexedDB, the Cache API, WebCodecs, Web Audio, notifications, speech, gamepads, MathML and AVIF images. Web fonts, workers, `fetch` and WebAuthn stay.
+- **`.maximizeCompatibility` brings all of them back**, with JavaScript still interpreted only (a test loop ran about 5 times slower than with JIT).
+- The mode can change on any main-frame navigation in the same web view, both ways, but **only if the configuration's default is not Lockdown**: with a Lockdown default WebKit silently ignores every weaker mode, also on reload. That was the cause of the D-030 note. The default is now `.maximizeCompatibility` (never unrestricted, never JIT), and every navigation still sets Lockdown unless the user relaxed the site.
+
+**The leak this guards against.** With a site relaxed and the store confined to the private proxy, a page's `RTCPeerConnection` sent STUN over UDP from this Mac's own address straight to the STUN server, past the proxy (seen with `lsof`, to a documentation address). In Nameless-only mode that would hand any site the user's real IP. WebTransport failed instead of going around the proxy. So a document-start script in every frame removes `RTCPeerConnection` and the other `RTC*` interfaces and `WebTransport`, in every mode. 14 ways to get a fresh copy were tried (new, blank, written, sandboxed, `srcdoc`, `data:`, `blob:` and cross-site frames, a worker, a rewritten document): with the script none had WebRTC and no packet left; without it all 14 did and 11 sockets opened. `RelaxedSiteTests` repeats this. Video calls in the browser do not work in any mode.
+
+**The switch** is in the site panel (shield), beside ad and tracker blocking: off for the site and everything below it, until New Session or quit, never saved (ISO-03). The address shows "Relaxed" meanwhile.
+
+**Safari's name.** A web view names itself without Safari's "Version/… Safari/…" ending, which makes it rarer than Safari and makes some sites refuse it (WhatsApp: "works with Safari 15+"). `applicationNameForUserAgent` adds exactly what Safari on this Mac sends (`Version/27.2 Safari/605.1.15`), with the system's version. `customUserAgent` is still not used (CS-08).
+
+**Popular sites, 15 Dec 2026, through the VPN** (no sign-in): Outlook and Excalidraw are blank in strict mode and work relaxed. WhatsApp Web shows its sign-in code once relaxed. Discord, YouTube, Photopea, Notion, Spotify, SoundCloud and Figma's site load in both. Apple Maps (beta) says the browser is not supported in both modes. Google's pages first show a consent page from the Swiss exit.

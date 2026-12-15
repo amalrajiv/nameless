@@ -169,6 +169,8 @@ final class BrowserModel {
     let trackers: TrackerShield?
     /// Sites where the user switched blocking off, until New Session or quit.
     let siteExceptions = SiteExceptions()
+    /// Sites out of Lockdown, until New Session or quit (ISO-03, D-037).
+    let relaxedSites = SiteExceptions()
 
     private func updateTrackersIfDue() {
         guard isProtected, let trackers, trackers.isDue() else { return }
@@ -357,7 +359,7 @@ final class BrowserModel {
     /// addresses in tabs, through the normal address checks; they load once the tunnel is verified.
     /// Used by the disk-trace audit (docs/experiments/ISO-02.md), which cannot type into the app.
     private func openDebugAddresses() {
-        guard let list = ProcessInfo.processInfo.environment["NAMELESS_DEBUG_OPEN"] else { return }
+        let list = ProcessInfo.processInfo.environment["NAMELESS_DEBUG_OPEN"] ?? ""
         for (index, address) in list.split(separator: " ").enumerated() {
             if index > 0 || selectedTab == nil { newTab() }
             submitAddress(String(address))
@@ -367,6 +369,13 @@ final class BrowserModel {
                 while !isProtected { try? await Task.sleep(for: .milliseconds(200)) }
                 if times > 0 { try? await Task.sleep(for: .seconds(5)) }
                 await DebugInput.load(url, times: times, in: self) // 0: the page opened at launch
+            }
+        }
+        if let sites = ProcessInfo.processInfo.environment["NAMELESS_DEBUG_SURVEY"] {
+            Task {
+                while !isProtected { try? await Task.sleep(for: .milliseconds(200)) }
+                try? await Task.sleep(for: .seconds(4))
+                await DebugInput.survey(sites, in: self)
             }
         }
         if let turns = ProcessInfo.processInfo.environment["NAMELESS_DEBUG_WHEEL"] {
@@ -411,7 +420,7 @@ final class BrowserModel {
                     tab.controller = try BrowserTabController(
                         capsule: tab.capsule, latch: guardian.latch, ruleLists: ruleLists,
                         scope: environment.scope, schemeHandlers: environment.schemeHandlers,
-                        downloads: downloads, trackerLists: trackers?.ruleLists ?? [], exceptions: siteExceptions,
+                        downloads: downloads, trackerLists: trackers?.ruleLists ?? [], exceptions: siteExceptions, relaxedSites: relaxedSites,
                         prepareStore: environment.prepareStore
                     )
                     tab.controller?.leaveRoom(side: sideRoom, bar: Look.barRoom)
@@ -513,6 +522,7 @@ final class BrowserModel {
         externalQueue.clear()
         closedAddresses = []
         siteExceptions.clear()
+        relaxedSites.clear()
         for tab in tabs { tab.controller = nil }
         tabs.removeAll()
         carriedBarIsFolded = false

@@ -19,14 +19,18 @@ public enum WebViewFactory {
             configuration.setURLSchemeHandler(handler, forURLScheme: scheme)
         }
 
-        // ISO-03: Lockdown-level engine for every main-frame navigation. Re-asserted per navigation
-        // in BrowserTabController so a per-site relaxation can never be persisted.
-        configuration.defaultWebpagePreferences.securityRestrictionMode = .lockdown
+        // ISO-03: Lockdown is set on every main-frame navigation in BrowserTabController, and only a site the
+        // user relaxed gets the compatible mode instead. The default here is the fallback for anything that
+        // loads without asking: never unrestricted, never JIT. It cannot be Lockdown: WebKit then ignores
+        // every weaker mode asked for later (measured 15 Dec 2026, D-037).
+        configuration.defaultWebpagePreferences.securityRestrictionMode = .maximizeCompatibility
         // TLS-01: upgrade top-level http and end in an error, never a cleartext fallback.
         // BrowserTabController sets this per navigation (web schemes only); this is the default.
         configuration.defaultWebpagePreferences.preferredHTTPSNavigationPolicy = .errorOnFailure
         configuration.defaultWebpagePreferences.allowsContentJavaScript = true
         configuration.upgradeKnownHostsToHTTPS = true
+        // CS-08: the name Safari gives sites, so Nameless looks like every other Safari (D-037).
+        configuration.applicationNameForUserAgent = safariName
 
         // PD-05: no script-opened windows without a user gesture.
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
@@ -41,10 +45,32 @@ public enum WebViewFactory {
         // APP-02: no script-message handlers are registered. Any future handler must live in an
         // isolated content world and validate every message as attacker-controlled input.
         let contentController = WKUserContentController()
+        // ISO-03, CS-05: no peer connections in any mode or frame (D-037).
+        contentController.addUserScript(WKUserScript(source: noPeerConnections, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .page))
         // TLS-02, ISO-04, CS-03: compiled content rules, installed before the web view exists.
         for list in ruleLists { contentController.add(list) }
         configuration.userContentController = contentController
         return configuration
+    }
+
+    /// A relaxed site gets WebRTC and WebTransport back from WebKit, and WebRTC sends its UDP past the
+    /// private proxy, from this Mac's real address (measured 15 Dec 2026). So they are removed from every
+    /// frame before its first script runs. Under Lockdown they are absent anyway.
+    /// WebKit runs this in every frame, including blank, written, sandboxed, `data:` and `blob:` frames
+    /// (`RelaxedSiteTests`). Workers have no WebRTC; WebTransport there fails instead of going around the proxy.
+    static let noPeerConnections = """
+        (() => {
+          for (const name of Object.getOwnPropertyNames(globalThis)) {
+            if (/^(webkit)?RTC/.test(name) || name === 'WebTransport') { try { delete globalThis[name]; } catch (e) {} }
+          }
+        })();
+        """
+
+    /// What WebKit adds for Safari. Without it a web view's name is rarer than Safari's, and sites such as
+    /// WhatsApp refuse it ("works with Safari 15+", 15 Dec 2026). Safari's version is the system's.
+    static var safariName: String {
+        let system = ProcessInfo.processInfo.operatingSystemVersion
+        return "Version/\(system.majorVersion).\(system.minorVersion) Safari/605.1.15"
     }
 
     public enum FactoryError: Error, Equatable {
